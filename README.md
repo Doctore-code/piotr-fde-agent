@@ -1,0 +1,110 @@
+# piotr-fde-agent
+
+A small recruiting agent representing Piotr Potajallo (candidate for Forward
+Deployed Engineer at MKM Labs). It answers questions about his CV,
+experience, projects, competencies and limitations - strictly grounded in
+the CV text, with no fabrication. Available as a web chat, a REST API, and
+an MCP (Model Context Protocol) tool server, all behind the same
+authorization and rate-limiting.
+
+Live deployment: `https://piotr-fde-agent.potajallo.workers.dev`
+
+See `ARCHITECTURE.md` for the design decisions and trade-offs behind this.
+
+## Endpoints
+
+| Method | Path                 | Auth required          | Purpose |
+|--------|----------------------|-------------------------|---------|
+| GET    | `/`                  | none                     | Web chat UI |
+| GET    | `/openapi.yaml`      | none (docs, no secrets)  | OpenAPI spec |
+| POST   | `/api/chat`          | Bearer (demo or admin)   | Ask a question about Piotr's CV |
+| GET/HEAD | `/api/health`      | Bearer (demo or admin)   | Health check |
+| GET    | `/api/admin/stats`   | Bearer (admin only)      | Daily budget usage stats |
+| POST   | `/mcp`               | Bearer (demo or admin)   | MCP JSON-RPC 2.0 (tool: `ask_about_piotr_cv`) |
+
+Full request/response schemas: `GET /openapi.yaml` (or see `src/openapi.js`).
+
+Every endpoint except the static chat page and the OpenAPI doc requires
+`Authorization: Bearer <api_key>`. There is no unauthenticated path to the
+model or to any data.
+
+### Example: REST API
+
+```bash
+curl -s -X POST https://piotr-fde-agent.potajallo.workers.dev/api/chat \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <YOUR_API_KEY>" \
+  -d '{"message": "What QA experience does Piotr have?"}'
+```
+
+### Example: MCP
+
+```bash
+curl -s -X POST https://piotr-fde-agent.potajallo.workers.dev/mcp \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <YOUR_API_KEY>" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_about_piotr_cv","arguments":{"question":"What QA experience does Piotr have?"}}}'
+```
+
+## Project layout
+
+```
+src/
+  index.js        Worker entrypoint: routing, REST handlers, security/CORS headers
+  core.js         Shared "answer a CV question" logic (system prompt, tripwire, model call)
+  auth.js         Bearer-key auth + Durable Object rate-limiter client
+  rate_limiter.js RateLimiter Durable Object (atomic global/per-key/per-IP budget)
+  mcp.js          MCP JSON-RPC 2.0 handler (tools/list, tools/call, initialize, notifications)
+  openapi.js      OpenAPI 3.0 spec, served at /openapi.yaml
+  cv.js           The CV text itself - the only source of truth the agent can draw on
+  chat_html.js    Static web chat page
+tests/            Vitest suite (see "Tests" below)
+wrangler.toml     Cloudflare Worker config (Workers AI binding, Durable Object binding)
+```
+
+## Running locally
+
+```bash
+npm install
+npx wrangler dev
+```
+
+This runs the Worker locally via `wrangler dev`. Note: the `AI` binding
+(Cloudflare Workers AI) and the `RATE_LIMITER` Durable Object binding both
+require a Cloudflare account; `wrangler dev` will proxy AI calls to your
+real Cloudflare account unless you set up local mocking. For fully offline
+development/testing, use the test suite instead (see below), which mocks
+both the AI binding and the rate limiter.
+
+You'll also need local secrets for a full local run - either set them via
+`wrangler dev`'s `.dev.vars` file (not committed) or `wrangler secret put`
+against your own account:
+
+- `ADMIN_API_KEY`
+- `DEMO_API_KEY_1`, `DEMO_API_KEY_2`, `DEMO_API_KEY_3`
+
+## Tests
+
+```bash
+npm test
+```
+
+Runs the Vitest suite (`tests/`): auth (401/200 paths), rate-limiter
+atomicity and per-key/per-IP isolation, the prompt-injection tripwire
+(including the F1 regression - history must never be scanned, only the
+current message), MCP protocol behavior (`initialize`, `tools/list`,
+`tools/call`, notifications), and OpenAPI YAML validity. The AI binding and
+the Durable Object are mocked (see `tests/helpers.js` for the honest caveat
+on what the rate-limiter "concurrency" test does and doesn't prove in a
+plain Node process vs. the real Cloudflare Durable Objects runtime).
+
+## Deploying
+
+```bash
+npx wrangler deploy
+```
+
+Requires `wrangler login` against the target Cloudflare account, plus the
+secrets above already set via `wrangler secret put <NAME>`. No external LLM
+API key is required - the model runs on Cloudflare Workers AI, bound
+directly into the Worker.
