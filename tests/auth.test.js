@@ -1,97 +1,123 @@
 import { describe, it, expect } from "vitest";
-import { requireAuth, timingSafeEqual, issueAccessKey } from "../src/auth.js";
-import { createTestEnv, makeRequest, authHeader } from "./helpers.js";
+import { timingSafeEqual, extractBearer, requireAuth, evaluatorAccessExpired } from "../src/auth.js";
+import { createTestEnv, authHeader, send, ORIGIN } from "./helpers.js";
 
-describe("requireAuth", () => {
-  it("rejects a request with no Authorization header", async () => {
-    const env = createTestEnv();
-    const req = makeRequest("https://x/api/chat", { method: "POST" });
-    const result = await requireAuth(req, env);
-    expect(result.ok).toBe(false);
-  });
-
-  it("rejects an invalid key", async () => {
-    const env = createTestEnv();
-    const req = makeRequest("https://x/api/chat", { method: "POST", headers: authHeader("not-a-real-key") });
-    const result = await requireAuth(req, env);
-    expect(result.ok).toBe(false);
-  });
-
-  it("accepts any of the 3 demo keys", async () => {
-    const env = createTestEnv();
-    for (const key of [env.DEMO_API_KEY_1, env.DEMO_API_KEY_2, env.DEMO_API_KEY_3]) {
-      const req = makeRequest("https://x/api/chat", { method: "POST", headers: authHeader(key) });
-      const result = await requireAuth(req, env);
-      expect(result.ok).toBe(true);
-      expect(result.role).toBe("demo");
-    }
-  });
-
-  it("accepts the admin key for non-admin-only routes too", async () => {
-    const env = createTestEnv();
-    const req = makeRequest("https://x/api/chat", { method: "POST", headers: authHeader(env.ADMIN_API_KEY) });
-    const result = await requireAuth(req, env);
-    expect(result.ok).toBe(true);
-    expect(result.role).toBe("admin");
-  });
-
-  it("rejects a demo key on an adminOnly route", async () => {
-    const env = createTestEnv();
-    const req = makeRequest("https://x/api/admin/stats", { headers: authHeader(env.DEMO_API_KEY_1) });
-    const result = await requireAuth(req, env, { adminOnly: true });
-    expect(result.ok).toBe(false);
-  });
-
-  it("accepts the admin key on an adminOnly route", async () => {
-    const env = createTestEnv();
-    const req = makeRequest("https://x/api/admin/stats", { headers: authHeader(env.ADMIN_API_KEY) });
-    const result = await requireAuth(req, env, { adminOnly: true });
-    expect(result.ok).toBe(true);
-  });
-});
-
-describe("issueAccessKey", () => {
-  it("hands out one of the real demo keys, no manual pasting required", async () => {
-    const env = createTestEnv();
-    const result = await issueAccessKey(env, "1.2.3.4");
-    expect(result.ok).toBe(true);
-    expect([env.DEMO_API_KEY_1, env.DEMO_API_KEY_2, env.DEMO_API_KEY_3]).toContain(result.apiKey);
-  });
-
-  it("blocks after too many issuance requests from the same IP", async () => {
-    const env = createTestEnv();
-    let last;
-    for (let i = 0; i < 6; i++) {
-      last = await issueAccessKey(env, "9.9.9.9");
-    }
-    expect(last.ok).toBe(false);
-  });
-
-  it("does not throttle one IP because another IP has used up its own allowance", async () => {
-    const env = createTestEnv();
-    for (let i = 0; i < 5; i++) {
-      await issueAccessKey(env, "1.1.1.1");
-    }
-    const result = await issueAccessKey(env, "2.2.2.2");
-    expect(result.ok).toBe(true);
-  });
-});
+const request = (headers = {}, method = "GET") => new Request(ORIGIN + "/api/health", { method, headers });
 
 describe("timingSafeEqual", () => {
-  it("returns true for identical strings", async () => {
-    expect(await timingSafeEqual("abc123", "abc123")).toBe(true);
+  it("matches identical strings and rejects different content or length", async () => {
+    expect(await timingSafeEqual("secret-key", "secret-key")).toBe(true);
+    expect(await timingSafeEqual("secret-key", "secret-kex")).toBe(false);
+    expect(await timingSafeEqual("short", "a-much-longer-string")).toBe(false);
+    expect(await timingSafeEqual(undefined, "x")).toBe(false);
+  });
+});
+
+describe("extractBearer", () => {
+  it("reads the token and ignores other schemes", () => {
+    expect(extractBearer(request({ Authorization: "Bearer abc123" }))).toBe("abc123");
+    expect(extractBearer(request({ Authorization: "Basic abc123" }))).toBeNull();
+    expect(extractBearer(request())).toBeNull();
+  });
+});
+
+describe("requireAuth", () => {
+  it("rejects a request with no credentials", async () => {
+    const auth = await requireAuth(request(), createTestEnv());
+    expect(auth).toMatchObject({ ok: false, status: 401, errorCode: "unauthorized" });
   });
 
-  it("returns false for different strings of the same length", async () => {
-    expect(await timingSafeEqual("abc123", "abc124")).toBe(false);
+  it("rejects an unknown key", async () => {
+    const auth = await requireAuth(request(authHeader("nope")), createTestEnv());
+    expect(auth).toMatchObject({ ok: false, status: 401 });
   });
 
-  it("returns false for strings of different lengths", async () => {
-    expect(await timingSafeEqual("short", "a-much-longer-string-entirely")).toBe(false);
+  it("accepts each evaluator key and gives each its own keyId", async () => {
+    const env = createTestEnv();
+    const ids = [];
+    for (const key of [env.DEMO_API_KEY_1, env.DEMO_API_KEY_2, env.DEMO_API_KEY_3]) {
+      const auth = await requireAuth(request(authHeader(key)), env);
+      expect(auth).toMatchObject({ ok: true, role: "evaluator", via: "bearer" });
+      ids.push(auth.keyId);
+    }
+    expect(new Set(ids).size).toBe(3);
+    expect(ids[0]).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("returns false for non-string input", async () => {
-    expect(await timingSafeEqual(undefined, "abc")).toBe(false);
-    expect(await timingSafeEqual("abc", null)).toBe(false);
+  it("no longer accepts the old shared public key", async () => {
+    const env = createTestEnv({ DEMO_API_KEY_PUBLIC: "old-public-key" });
+    const auth = await requireAuth(request(authHeader("old-public-key")), env);
+    expect(auth.ok).toBe(false);
+  });
+
+  it("accepts keys in all six slots and ignores unset ones", async () => {
+    const env = createTestEnv({ DEMO_API_KEY_2: undefined, DEMO_API_KEY_4: "test-demo-key-4", DEMO_API_KEY_6: "test-demo-key-6" });
+    for (const key of ["test-demo-key-1", "test-demo-key-3", "test-demo-key-4", "test-demo-key-6"]) {
+      expect((await requireAuth(request(authHeader(key)), env)).ok, key).toBe(true);
+    }
+    expect((await requireAuth(request(authHeader("test-demo-key-2")), env)).ok).toBe(false);
+    expect((await requireAuth(request(authHeader("test-demo-key-7")), { ...env, DEMO_API_KEY_7: "test-demo-key-7" })).ok).toBe(false);
+  });
+
+  it("keeps admin and evaluator keys separate", async () => {
+    const env = createTestEnv();
+    expect((await requireAuth(request(authHeader(env.DEMO_API_KEY_1)), env, { adminOnly: true })).ok).toBe(false);
+    expect(await requireAuth(request(authHeader(env.ADMIN_API_KEY)), env, { adminOnly: true })).toMatchObject({ ok: true, role: "admin" });
+    expect((await requireAuth(request(), env, { adminOnly: true })).ok).toBe(false);
+  });
+
+  it("the admin key opens the admin route only: not the chat, the profile, MCP or A2A", async () => {
+    const env = createTestEnv();
+    const headers = authHeader(env.ADMIN_API_KEY);
+    expect((await requireAuth(request(headers), env)).ok).toBe(false);
+    for (const [path, options] of [
+      ["/api/health", {}],
+      ["/api/profile", {}],
+      ["/api/chat", { method: "POST", body: { message: "Kim jest Piotr?" } }],
+      ["/mcp", { method: "POST", body: { jsonrpc: "2.0", id: 1, method: "tools/list" } }],
+      ["/a2a", { method: "POST", body: { jsonrpc: "2.0", id: 1, method: "message/send", params: {} } }],
+    ]) {
+      expect((await send(env, path, { ...options, headers })).status, path).toBe(401);
+    }
+    expect(env.AI.run).not.toHaveBeenCalled();
+    expect((await send(env, "/api/admin/stats", { headers })).status).toBe(200);
+  });
+
+  it("an evaluator slot that repeats the admin key is ignored, so the two roles cannot be merged by mistake", async () => {
+    const env = createTestEnv({ DEMO_API_KEY_3: "test-admin-key" });
+    expect((await requireAuth(request(authHeader("test-admin-key")), env)).ok).toBe(false);
+    expect((await send(env, "/api/session", { method: "POST", headers: { Origin: ORIGIN }, body: { key: "test-admin-key" } })).status).toBe(401);
+  });
+
+  it("an unset key never matches an empty token", async () => {
+    const env = createTestEnv({ DEMO_API_KEY_2: "", ADMIN_API_KEY: undefined });
+    expect((await requireAuth(request({ Authorization: "Bearer " }), env)).ok).toBe(false);
+    expect((await requireAuth(request(authHeader("undefined")), env)).ok).toBe(false);
+  });
+});
+
+describe("time-boxed evaluator access", () => {
+  it("is open before ACCESS_EXPIRES_AT and closed after it", () => {
+    const env = { ACCESS_EXPIRES_AT: "2027-01-31T23:59:59Z" };
+    expect(evaluatorAccessExpired(env, Date.parse("2027-01-31T00:00:00Z"))).toBe(false);
+    expect(evaluatorAccessExpired(env, Date.parse("2027-02-01T00:00:00Z"))).toBe(true);
+  });
+
+  it("fails closed when the date is missing or cannot be parsed", async () => {
+    expect(evaluatorAccessExpired({})).toBe(true);
+    expect(evaluatorAccessExpired({ ACCESS_EXPIRES_AT: "" })).toBe(true);
+    expect(evaluatorAccessExpired({ ACCESS_EXPIRES_AT: "next friday" })).toBe(true);
+    const env = createTestEnv({ ACCESS_EXPIRES_AT: undefined });
+    const res = await send(env, "/api/health", { headers: authHeader(env.DEMO_API_KEY_1) });
+    expect(res.status).toBe(401);
+    expect((await res.json()).error_code).toBe("access_expired");
+  });
+
+  it("rejects a valid evaluator key after expiry, but not the admin key", async () => {
+    const env = createTestEnv({ ACCESS_EXPIRES_AT: "2020-01-01T00:00:00Z" });
+    const res = await send(env, "/api/health", { headers: authHeader(env.DEMO_API_KEY_1) });
+    expect(res.status).toBe(401);
+    expect((await res.json()).error_code).toBe("access_expired");
+    expect((await send(env, "/api/admin/stats", { headers: authHeader(env.ADMIN_API_KEY) })).status).toBe(200);
   });
 });

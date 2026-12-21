@@ -1,141 +1,227 @@
 # piotr-fde-agent
 
-A small recruiting agent representing Piotr Potajallo (candidate for Forward
-Deployed Engineer at MKM Labs). It answers questions about his CV,
-experience, projects, competencies and limitations - strictly grounded in
-the CV text, with no fabrication. Available as a web chat (zero manual
-key-copying - access is issued automatically per browser session), a REST
-API, an MCP (Model Context Protocol) tool server, and an A2A (Agent2Agent)
-server, all behind the same authorization and rate-limiting.
+A recruiting agent that represents Piotr Potajallo, candidate for Forward
+Deployed Engineer at MKM Labs. It answers questions about his experience,
+projects, competencies, limitations, motivation and terms of cooperation. It
+reasons from facts (for example, it estimates delivery time from his past
+projects), says plainly what it does not know, and invents nothing.
 
-Live deployment: `https://piotr-fde-agent.potajallo.workers.dev`
+One Cloudflare Worker serves four ways in: a web chat, a REST API, an MCP
+server and an A2A server. All four share the same authorization, the same
+limits and the same answer logic.
 
-See `ARCHITECTURE.md` for the design decisions and trade-offs behind this.
+Live: `https://piotr-fde-agent.potajallo.workers.dev`
+
+Design decisions and trade-offs: see `ARCHITECTURE.md`.
+
+## Access
+
+Access is by invitation only. There is no sign-up and no endpoint that hands
+out keys.
+
+- Each evaluator receives a personal access key by e-mail. The keys are
+  separate from everything else: they are not LLM provider keys (none exist
+  in this system), they only work for this agent, they are limited per day
+  and they expire on the date in `ACCESS_EXPIRES_AT`.
+- **In a browser:** open the personal link from the e-mail
+  (`https://piotr-fde-agent.potajallo.workers.dev/#key=<key>`) or type the
+  key into the login form. The page exchanges it once for a session cookie
+  (`HttpOnly`, `Secure`, `SameSite=Strict`, 12 hours) and removes the key
+  from the address bar. The key is never stored in the browser.
+- **From a program or another agent:** send `Authorization: Bearer <key>`.
+- A key is accepted in the `Authorization` header and in the login form,
+  never in a query string. The personal link carries it after `#`, a part of
+  the address that browsers do not send to any server.
+- Signing out clears the cookie in that browser. The session token itself
+  stays valid until it expires (12 hours at most); changing `SESSION_SECRET`
+  ends all sessions at once.
+
+Without a valid key or session every endpoint that reaches the model or the
+candidate data answers `401`. The admin key opens the usage statistics and
+nothing else.
 
 ## Endpoints
 
-| Method | Path                 | Auth required          | Purpose |
-|--------|----------------------|-------------------------|---------|
-| GET    | `/`                  | none                     | Web chat UI (self-service access, no key-pasting) |
-| POST   | `/api/access`        | none (IP-rate-limited)   | Issues a demo API key automatically to the browser |
-| GET    | `/openapi.yaml`      | none (docs, no secrets)  | OpenAPI spec |
-| GET    | `/.well-known/agent-card.json` | none (docs, no secrets) | A2A agent card |
-| POST   | `/api/chat`          | Bearer (demo or admin)   | Ask a question about Piotr's CV |
-| GET/HEAD | `/api/health`      | Bearer (demo or admin)   | Health check |
-| GET    | `/api/admin/stats`   | Bearer (admin only)      | Daily budget usage stats |
-| POST   | `/mcp`               | Bearer (demo or admin)   | MCP JSON-RPC 2.0 (tool: `ask_about_piotr_cv`) |
-| POST   | `/a2a`               | Bearer (demo or admin)   | A2A JSON-RPC 2.0 (method: `message/send`) |
+| Method | Path | Access | Purpose |
+|---|---|---|---|
+| GET | `/` | public | Web chat (login form until signed in) |
+| POST | `/api/chat` | key or session | Ask a question |
+| GET | `/api/profile` | key or session | Structured candidate profile (no model call, costs no quota) |
+| GET, HEAD | `/api/health` | key or session | Health check |
+| GET, POST, DELETE | `/api/session` | see below | Browser session: status, sign in, sign out |
+| GET | `/api/admin/stats` | admin key | Today's usage |
+| POST | `/mcp` | key or session | MCP, JSON-RPC 2.0 |
+| POST | `/a2a` | key or session | A2A 0.3.0, JSON-RPC 2.0 |
+| GET | `/.well-known/agent-card.json` | public | A2A agent card |
+| GET | `/openapi.yaml` | public | OpenAPI 3 description |
+| GET | `/.well-known/security.txt` | public | Security contact |
 
-Full request/response schemas: `GET /openapi.yaml` (or see `src/openapi.js`).
+The public documents contain no secrets. The only candidate data in them is
+the name and the contact e-mail (page footer and `security.txt`). Full
+schemas: `GET /openapi.yaml`.
 
-Every endpoint except the static chat page, `/api/access`, the OpenAPI doc,
-and the A2A agent card requires `Authorization: Bearer <api_key>`. There is
-no unauthenticated path to the model or to any data.
+## Examples
 
-`/api/access` hands out a dedicated `DEMO_API_KEY_PUBLIC` to anonymous web
-visitors (own 15/day cap, separate from the three evaluator keys' reserved
-60/day) and is itself rate-limited per IP (5 issuances/hour) so it can't be
-used to mint unlimited fresh keys. A visitor given a direct link with
-`?key=<their own demo key>` (e.g. `/?key=<evaluator_key>`) uses that key
-outright and never touches the shared public pool at all - that's the link
-to send to a specific evaluator so a stray visitor can't burn their budget.
+Replace `<KEY>` with your access key.
 
-### Example: REST API
+### REST
 
 ```bash
-curl -s -X POST https://piotr-fde-agent.potajallo.workers.dev/api/chat \
+curl -s https://piotr-fde-agent.potajallo.workers.dev/api/chat \
+  -H "Authorization: Bearer <KEY>" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <YOUR_API_KEY>" \
-  -d '{"message": "What QA experience does Piotr have?"}'
+  -d '{"message": "Jaki projekt Piotr zrobiłby u nas w 2 tygodnie?"}'
 ```
 
-### Example: MCP
+```json
+{
+  "success": true,
+  "data": { "reply": "...", "flagged": false },
+  "meta": {
+    "requests_used_today": 1, "daily_limit": 60,
+    "key_requests_used_today": 1, "key_daily_limit": 40,
+    "neurons_used_today": 219, "neuron_daily_budget": 9500
+  }
+}
+```
+
+Follow-up questions: send the earlier turns in `history`
+(`[{"role":"user","content":"..."},{"role":"assistant","content":"..."}]`;
+the last 6 entries are used, each shortened to 1,200 characters).
+
+### MCP
+
+Endpoint `https://piotr-fde-agent.potajallo.workers.dev/mcp`, transport
+"Streamable HTTP" (request and response, no SSE stream), header
+`Authorization: Bearer <KEY>`. Tools:
+
+- `ask_about_piotr_cv` (`question`, optional `history`): answers a question.
+- `get_candidate_profile`: structured profile as JSON, no model call.
 
 ```bash
-curl -s -X POST https://piotr-fde-agent.potajallo.workers.dev/mcp \
+curl -s https://piotr-fde-agent.potajallo.workers.dev/mcp \
+  -H "Authorization: Bearer <KEY>" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <YOUR_API_KEY>" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_about_piotr_cv","arguments":{"question":"What QA experience does Piotr have?"}}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_about_piotr_cv","arguments":{"question":"What are his weaknesses for this role?"}}}'
 ```
 
-### Example: A2A
+Client configuration (for example Claude Code or any MCP client that
+supports HTTP servers):
+
+```json
+{
+  "mcpServers": {
+    "piotr-fde-agent": {
+      "type": "http",
+      "url": "https://piotr-fde-agent.potajallo.workers.dev/mcp",
+      "headers": { "Authorization": "Bearer <KEY>" }
+    }
+  }
+}
+```
+
+### A2A
+
+Agent card: `GET /.well-known/agent-card.json`. Method `message/send`
+returns a completed Task with the answer in `result.status.message` and in
+`result.artifacts`. Send `result.contextId` back in the next message and the
+agent remembers the conversation (last 6 messages, one hour).
 
 ```bash
-curl -s -X POST https://piotr-fde-agent.potajallo.workers.dev/a2a \
+curl -s https://piotr-fde-agent.potajallo.workers.dev/a2a \
+  -H "Authorization: Bearer <KEY>" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer <YOUR_API_KEY>" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"parts":[{"kind":"text","text":"What QA experience does Piotr have?"}]}}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"kind":"message","role":"user","messageId":"m1","parts":[{"kind":"text","text":"Jakie doświadczenie ma Piotr?"}]}}}'
 ```
 
-Agent card (no auth): `GET /.well-known/agent-card.json`.
+## Limits and cost cap
+
+| Limit | Value |
+|---|---|
+| **Model cost per day (the cost cap)** | **9,500 neurons**, about 40 answers |
+| Questions per key per day | 40 |
+| Questions in total per day | 60 |
+| Questions per IP per minute | 8 |
+| Login attempts per IP per 10 minutes | 10 |
+| Question length | 2,000 characters |
+| Request body | 32 KB |
+| Answer length | 600 tokens |
+
+Whichever limit is reached first applies, and the agent then answers `429`
+without calling the model. Counters reset at 00:00 UTC. Every answer reports
+the current usage in `meta`.
+
+**How the cost cap works.** Workers AI bills in "neurons". Before each model
+call the Worker reserves the most that call can cost (prompt size in bytes
+and the full answer length, at the model's listed price). If the reservation
+does not fit in what is left of the day's 9,500 neurons, the model is not
+called. After the call the reservation is replaced with the cost the
+platform reported. In a test run of 28 questions an answer cost about 220
+neurons on average (roughly 200 to 265); the reservation for a short
+question is about 850.
+
+**Why the cost is zero.** The Cloudflare account is on the Workers Free plan.
+Its Workers AI allocation is 10,000 neurons a day; beyond that the platform
+rejects calls with an error and bills nothing. The app's own budget sits
+below that line, so it normally stops first with a clear message. The
+allocation belongs to the account, not to this Worker: if other Workers on
+the account use it up, this agent answers `429` earlier than its own budget
+would require.
 
 ## Project layout
 
 ```
+public/            Web chat: index.html, app.js, app.css (static, no inline code)
 src/
-  index.js        Worker entrypoint: routing, REST handlers, security/CORS headers
-  core.js         Shared "answer a CV question" logic (system prompt, tripwire, model call)
-  auth.js         Bearer-key auth + Durable Object rate-limiter client
-  rate_limiter.js RateLimiter Durable Object (atomic global/per-key/per-IP budget)
-  mcp.js          MCP JSON-RPC 2.0 handler (tools/list, tools/call, initialize, notifications)
-  a2a.js          A2A JSON-RPC 2.0 handler (message/send) + agent card
-  openapi.js      OpenAPI 3.0 spec, served at /openapi.yaml
-  cv.js           The CV text itself - the only source of truth the agent can draw on
-  chat_html.js    Static web chat page
-tests/            Vitest suite (see "Tests" below)
-wrangler.toml     Cloudflare Worker config (Workers AI binding, Durable Object binding)
+  index.js         Router and REST handlers
+  core.js          Answer logic shared by REST, MCP and A2A
+  prompt.js        System prompt and framing of untrusted input
+  profile.js       Knowledge base: CV, recruitment answers, project notes, limitations
+  auth.js          Access keys, expiry, same-origin check
+  session.js       Signed browser session cookie
+  rate_limiter.js  Durable Object: cost budget, limits, login throttle, A2A conversation memory
+  limiter_client.js  Calls into the Durable Object
+  http.js          Response helpers, security headers, body limits
+  mcp.js           MCP server
+  a2a.js           A2A server and agent card
+  openapi.js       OpenAPI document
+tests/             Vitest suite (154 tests)
+wrangler.toml      Worker configuration
 ```
-
-## Running locally
-
-```bash
-npm install
-npx wrangler dev
-```
-
-This runs the Worker locally via `wrangler dev`. Note: the `AI` binding
-(Cloudflare Workers AI) and the `RATE_LIMITER` Durable Object binding both
-require a Cloudflare account; `wrangler dev` will proxy AI calls to your
-real Cloudflare account unless you set up local mocking. For fully offline
-development/testing, use the test suite instead (see below), which mocks
-both the AI binding and the rate limiter.
-
-You'll also need local secrets for a full local run - either set them via
-`wrangler dev`'s `.dev.vars` file (not committed) or `wrangler secret put`
-against your own account:
-
-- `ADMIN_API_KEY`
-- `DEMO_API_KEY_1`, `DEMO_API_KEY_2`, `DEMO_API_KEY_3` - reserved for named evaluators, 20/day each
-- `DEMO_API_KEY_PUBLIC` - **required**, issued automatically by `/api/access` to anonymous web
-  visitors, capped at its own 15/day so it can never draw down the evaluator keys' budget above.
-  If this secret is missing, `/api/access` falls back to handing out one of the evaluator keys
-  instead, which defeats the whole point of having a separate public pool - always set it.
 
 ## Tests
 
 ```bash
+npm install
 npm test
 ```
 
-Runs the Vitest suite (`tests/`): auth (401/200 paths) including
-`issueAccessKey`'s own per-IP issuance limit and cross-IP isolation,
-rate-limiter atomicity and per-key/per-IP isolation, the prompt-injection
-tripwire (including the F1 regression - history must never be scanned,
-only the current message), MCP protocol behavior (`initialize`,
-`tools/list`, `tools/call`, notifications), A2A protocol behavior (agent
-card contents, `message/send` success/validation/auth paths, unknown
-method handling), and OpenAPI YAML validity. The AI binding and the
-Durable Object are mocked (see `tests/helpers.js` for the honest caveat on
-what the rate-limiter "concurrency" test does and doesn't prove in a plain
-Node process vs. the real Cloudflare Durable Objects runtime).
+The suite sends requests through the real Worker entry point with the model
+and the Durable Object runtime replaced by in-memory stand-ins. It covers
+access (keys, expiry, sessions, cookie flags, cross-origin requests, login
+throttling), the cost budget (reservation, settlement, concurrency, model
+errors and timeouts, the platform's own cap), limits (per key, global, per
+IP, day rollover), prompt-injection handling (input check, output check, forged history),
+MCP and A2A behaviour including follow-up memory, the HTTP surface (no CORS
+header anywhere, strict CSP, no inline code in the page, 404/405/410/413/415)
+and that the OpenAPI document matches the routes that exist.
+
+`tests/helpers.js` states what the concurrency test does and does not prove
+outside the Cloudflare runtime.
 
 ## Deploying
 
 ```bash
+npx wrangler secret put DEMO_API_KEY_1   # evaluator keys: any of _1 to _6
+npx wrangler secret put ADMIN_API_KEY
+npx wrangler secret put SESSION_SECRET   # 32+ random characters
 npx wrangler deploy
 ```
 
-Requires `wrangler login` against the target Cloudflare account, plus the
-secrets above already set via `wrangler secret put <NAME>`. No external LLM
-API key is required - the model runs on Cloudflare Workers AI, bound
-directly into the Worker.
+Generate every key and the session secret randomly, for example with
+`openssl rand -base64 32`. This matters: the login form is throttled per IP,
+but failed `Authorization: Bearer` attempts are not, so what stops guessing
+is the length of the key (a random 32-character key cannot be guessed).
+
+No LLM provider key is needed or used. Secrets are stored only in
+Cloudflare; none is in this repository.

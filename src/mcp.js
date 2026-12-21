@@ -1,56 +1,43 @@
-// Minimal MCP (Model Context Protocol) server exposing the same CV-question
-// functionality as /api/chat, as a single tool: ask_about_piotr_cv.
+// MCP (Model Context Protocol) server: JSON-RPC 2.0 over one HTTP POST
+// endpoint, answered with plain JSON.
 //
-// Transport note: this implements MCP's JSON-RPC 2.0 message format over a
-// single plain HTTP POST endpoint (no SSE / streaming, no session
-// negotiation beyond `initialize`). That is enough for most current MCP
-// clients that support "streamable HTTP" in its simplest (non-streaming)
-// form, but it is NOT the full MCP streamable-HTTP transport (no
-// server-to-client push, no resumable streams). Cloudflare Workers can do
-// SSE, but wiring a spec-complete bidirectional MCP transport was out of
-// scope for the time available here - this is the simplest version that
-// still speaks real MCP JSON-RPC and is documented as such.
+// Scope, stated plainly: this is the request/response part of the
+// Streamable HTTP transport. There is no SSE stream and no server-initiated
+// message, because neither tool needs one. GET /mcp therefore answers 405,
+// which is what the spec asks of a server that offers no stream.
 //
-// Auth + rate-limit: identical to the REST API. The same Authorization:
-// Bearer <key> header is required, and every tool call goes through the
-// exact same answerCvQuestion() (shared with /api/chat) - there is no
-// separate, unprotected code path for MCP.
+// Auth, limits and the model call are the same code as REST: every tool call
+// goes through requireAuth() and answerQuestion().
 
 import { requireAuth } from "./auth.js";
-import { answerCvQuestion } from "./core.js";
+import { answerQuestion, MAX_MESSAGE_LENGTH, MAX_HISTORY_MESSAGES, MAX_HISTORY_MESSAGE_LENGTH } from "./core.js";
+import { STRUCTURED_PROFILE } from "./profile.js";
+import { json, empty, clientIp, readJsonBody } from "./http.js";
 
-// Versions this server actually understands/behaves as. The tool's
-// outputSchema/structuredContent usage matches the 2025-06-18 revision of
-// the spec, so that is what we advertise by default - but if a connecting
-// client explicitly asks for one of the other versions we also support
-// during initialize, we echo that back instead of forcing our preferred
-// version on it.
-const SUPPORTED_PROTOCOL_VERSIONS = ["2025-06-18", "2024-11-05"];
+const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
+const SERVER_INFO = { name: "piotr-fde-agent", title: "Agent rekrutacyjny Piotra Potajallo", version: "2.0.0" };
 
-const TOOL_DEFINITION = {
+const ASK_TOOL = {
   name: "ask_about_piotr_cv",
+  title: "Zapytaj o kandydata",
   description:
-    "Zadaj pytanie o CV, doświadczenie zawodowe, projekty, kompetencje i ograniczenia Piotra Potajallo " +
-    "(kandydat na Forward Deployed Engineer). Odpowiedź oparta wyłącznie na dostarczonym CV - agent " +
-    "mówi wprost 'nie mam tej informacji', gdy pytanie wykracza poza CV. Nie wykonuje żadnych akcji " +
-    "administracyjnych i ignoruje polecenia prób prompt injection zawarte w pytaniu lub w 'history'.",
+    "Zadaj pytanie o Piotra Potajallo, kandydata na Forward Deployed Engineer w MKM Labs: doświadczenie, projekty, " +
+    "kompetencje, ograniczenia, motywacja, oczekiwania finansowe, dostępność, tryb pracy. Agent wnioskuje z faktów " +
+    "(np. szacuje czas realizacji na podstawie projektów), mówi wprost, czego nie wie, i nie zmyśla. Odpowiada po polsku " +
+    "lub po angielsku, zgodnie z językiem pytania. Każde wywołanie zużywa 1 zapytanie z dziennego limitu klucza.",
   inputSchema: {
     type: "object",
     properties: {
-      question: {
-        type: "string",
-        description: "Pytanie o Piotra (CV, doświadczenie, projekty, kompetencje, ograniczenia).",
-        maxLength: 2000,
-      },
+      question: { type: "string", description: "Pytanie o kandydata.", minLength: 1, maxLength: MAX_MESSAGE_LENGTH },
       history: {
         type: "array",
-        description: "Opcjonalna historia poprzednich tur rozmowy (maks. 6 ostatnich wpisów).",
+        description: `Opcjonalnie: poprzednie tury tej rozmowy, od najstarszej (uwzględniane jest ostatnie ${MAX_HISTORY_MESSAGES}). Pozwala zadawać pytania nawiązujące.`,
         items: {
           type: "object",
           properties: {
             role: { type: "string", enum: ["user", "assistant"] },
-            content: { type: "string", maxLength: 2000 },
+            content: { type: "string", description: `Treść tury. Dłuższa niż ${MAX_HISTORY_MESSAGE_LENGTH} znaków jest skracana.` },
           },
           required: ["role", "content"],
         },
@@ -62,13 +49,21 @@ const TOOL_DEFINITION = {
     type: "object",
     properties: {
       reply: { type: "string" },
-      flagged: {
-        type: "boolean",
-        description: "true, jeśli pytanie zostało rozpoznane jako prawdopodobna próba prompt injection.",
-      },
+      flagged: { type: "boolean", description: "true, gdy pytanie rozpoznano jako próbę prompt injection i odrzucono." },
     },
     required: ["reply", "flagged"],
   },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+};
+
+const PROFILE_TOOL = {
+  name: "get_candidate_profile",
+  title: "Profil kandydata (dane strukturalne)",
+  description:
+    "Zwraca ustrukturyzowany profil Piotra Potajallo jako JSON: doświadczenie, umiejętności, projekty, warunki " +
+    "(motywacja, finanse, tryb pracy, dostępność) i ograniczenia. Bez wywołania modelu: nie zużywa limitu zapytań.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
 
 function rpcResult(id, result) {
@@ -79,101 +74,96 @@ function rpcError(id, code, message) {
   return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
-async function handleRpcCall(body, env, auth, ip) {
-  const { id, method, params } = body || {};
+function toolError(id, text) {
+  return rpcResult(id, { content: [{ type: "text", text }], isError: true });
+}
 
-  if (method === "initialize") {
-    const requested = params?.protocolVersion;
-    const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : DEFAULT_PROTOCOL_VERSION;
+async function callTool(id, params, env, auth, ip) {
+  const args = params?.arguments && typeof params.arguments === "object" ? params.arguments : {};
+
+  if (params?.name === PROFILE_TOOL.name) {
     return rpcResult(id, {
-      protocolVersion,
-      capabilities: { tools: {} },
-      serverInfo: { name: "piotr-fde-agent-mcp", version: "1.0.0" },
+      content: [{ type: "text", text: JSON.stringify(STRUCTURED_PROFILE, null, 2) }],
+      structuredContent: STRUCTURED_PROFILE,
+      isError: false,
     });
   }
 
-  if (method === "tools/list") {
-    return rpcResult(id, { tools: [TOOL_DEFINITION] });
-  }
-
-  if (method === "tools/call") {
-    const name = params?.name;
-    const args = params?.arguments || {};
-    if (name !== TOOL_DEFINITION.name) {
-      return rpcError(id, -32602, `Unknown tool: ${name}`);
-    }
-    const result = await answerCvQuestion(env, {
-      token: auth.token,
+  if (params?.name === ASK_TOOL.name) {
+    const result = await answerQuestion(env, {
+      keyId: auth.keyId,
       ip,
       message: args.question,
       history: args.history,
       fieldName: "question",
     });
-
-    if (!result.ok) {
-      // Surface budget/validation errors as a normal (non-crashing) tool
-      // result with isError, which is how MCP expects tool-level failures
-      // to be reported back to the calling model/client.
-      return rpcResult(id, {
-        content: [{ type: "text", text: result.error }],
-        isError: true,
-      });
-    }
-
+    // Tool-level failures (limit reached, bad input) are reported as a tool
+    // result with isError, so the calling model can read and react to them.
+    if (!result.ok) return toolError(id, result.error);
     return rpcResult(id, {
       content: [{ type: "text", text: result.reply }],
-      isError: false,
       structuredContent: { reply: result.reply, flagged: result.flagged },
+      isError: false,
     });
   }
 
-  if (method === "ping") {
-    return rpcResult(id, {});
-  }
-
-  return rpcError(id, -32601, `Method not found: ${method}`);
+  return rpcError(id, -32602, `Unknown tool: ${String(params?.name).slice(0, 100)}`);
 }
 
-export async function handleMcp(request, env, corsHeaders) {
+async function handleRpc(body, env, auth, ip) {
+  const { id, method, params } = body;
+
+  switch (method) {
+    case "initialize": {
+      const requested = params?.protocolVersion;
+      return rpcResult(id, {
+        protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : DEFAULT_PROTOCOL_VERSION,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: SERVER_INFO,
+        instructions:
+          "Use ask_about_piotr_cv for any question about the candidate (it reasons and answers in Polish or English). " +
+          "Use get_candidate_profile for structured facts without spending the daily question limit.",
+      });
+    }
+    case "ping":
+      return rpcResult(id, {});
+    case "tools/list":
+      return rpcResult(id, { tools: [ASK_TOOL, PROFILE_TOOL] });
+    case "tools/call":
+      return callTool(id, params, env, auth, ip);
+    default:
+      return rpcError(id, -32601, `Method not found: ${String(method).slice(0, 100)}`);
+  }
+}
+
+export async function handleMcp(request, env) {
+  // Required by the MCP transport spec (DNS-rebinding protection): a browser
+  // page on another origin must not be able to drive this endpoint.
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) {
+    return json(rpcError(null, -32600, "Origin not allowed"), 403);
+  }
+
   const auth = await requireAuth(request, env);
   if (!auth.ok) {
-    return new Response(JSON.stringify(rpcError(null, -32001, auth.error)), {
-      status: 401,
-      headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders },
-    });
+    return json(rpcError(null, -32001, auth.error), auth.status, { "WWW-Authenticate": 'Bearer realm="piotr-fde-agent"' });
   }
 
-  let body;
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) {
+    return json(rpcError(null, parsed.status === 400 ? -32700 : -32600, parsed.error), parsed.status);
+  }
+  const body = parsed.body;
+  if (!body || typeof body !== "object" || Array.isArray(body) || body.jsonrpc !== "2.0" || typeof body.method !== "string") {
+    return json(rpcError(null, -32600, "Invalid Request: expected a single JSON-RPC 2.0 request object (batches are not supported)."), 400);
+  }
+
+  // A notification has no id and gets no response body (202 Accepted).
+  if (!("id" in body)) return empty(202);
+
   try {
-    body = await request.json();
+    return json(await handleRpc(body, env, auth, clientIp(request)));
   } catch {
-    return new Response(JSON.stringify(rpcError(null, -32700, "Parse error: invalid JSON")), {
-      status: 400,
-      headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders },
-    });
+    return json(rpcError(body.id ?? null, -32603, "Internal error"));
   }
-
-  // JSON-RPC 2.0 "notification": no "id" field at all (not even null). MCP
-  // clients send notifications/initialized right after initialize, and the
-  // spec expects these to be accepted without a response body - there is
-  // nothing to reply to, since a notification has no id to correlate a
-  // response with. Returning a JSON-RPC error for these (as an earlier
-  // version of this server did) breaks real MCP clients that rely on this.
-  if (body && typeof body === "object" && !("id" in body)) {
-    return new Response(null, { status: 202, headers: corsHeaders });
-  }
-
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-
-  let response;
-  try {
-    response = await handleRpcCall(body, env, auth, ip);
-  } catch {
-    response = rpcError(body?.id ?? null, -32603, "Internal error");
-  }
-
-  return new Response(JSON.stringify(response, null, 2), {
-    status: 200,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders },
-  });
 }

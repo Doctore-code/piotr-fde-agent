@@ -2,8 +2,28 @@ name = "piotr-fde-agent"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 
+# The web UI is plain static files. The Worker runs first for every request
+# so it can attach the security headers (strict CSP) to them itself.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "none"
+
 [ai]
 binding = "AI"
+
+[vars]
+# Evaluator keys and browser sessions stop working after this moment (UTC).
+ACCESS_EXPIRES_AT = "2027-01-31T23:59:59Z"
+# Models, both on the Workers AI free allocation. Change here, no code change needed.
+MODEL_PRIMARY = "@cf/qwen/qwen3.8-27b"
+MODEL_FALLBACK = "@cf/mistralai/mistral-small-3.1-24b-instruct"
+
+# Secrets (set with "wrangler secret put", never stored in this repository):
+#   DEMO_API_KEY_1..6  evaluator access keys (any subset; unset slots are ignored)
+#   ADMIN_API_KEY      /api/admin/stats only
+#   SESSION_SECRET     signs browser session cookies (32+ random characters)
 
 [[durable_objects.bindings]]
 name = "RATE_LIMITER"
