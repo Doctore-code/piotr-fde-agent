@@ -28,7 +28,10 @@
 export const DAILY_NEURON_BUDGET = 9_500;
 export const GLOBAL_DAILY_LIMIT = 60;
 export const PER_KEY_DAILY_LIMIT = 40;
-export const IP_BURST_LIMIT = 8;
+// Wide enough for a recruiter's agent that sends a whole question set back to
+// back (the known evaluation set is 15 questions); the daily limits above and
+// the neuron budget are what bound the spend.
+export const IP_BURST_LIMIT = 20;
 export const IP_BURST_WINDOW_MS = 60 * 1000;
 const BUDGET_WARNING_RATIO = 0.8;
 

@@ -29,6 +29,11 @@
   </header>
 
   <main id="main">
+    <noscript>
+      <section class="card">
+        <p>Rozmowa w przeglądarce wymaga włączonego JavaScriptu. Programy i agenci mogą korzystać z API bez przeglądarki: opis jest w <a href="/openapi.yaml">/openapi.yaml</a>.</p>
+      </section>
+    </noscript>
     <section class="card loading" id="view-loading" aria-live="polite">
       <p>Sprawdzam dostęp…</p>
     </section>
@@ -46,6 +51,7 @@
         <p class="form-error" id="login-error" role="alert" hidden></p>
       </form>
       <p class="hint">Kod nie jest zapisywany w przeglądarce. Po zalogowaniu serwer ustawia ciasteczko sesji niedostępne dla skryptów, ważne 12 godzin.</p>
+      <p class="hint">Nie masz kodu albo Twój link przestał działać? Napisz do Piotra: <a href="mailto:potajallo@gmail.com">potajallo@gmail.com</a>. Każda osoba oceniająca dostaje własny kod.</p>
     </section>
 
     <section class="chat" id="view-chat" hidden aria-label="Rozmowa z agentem">

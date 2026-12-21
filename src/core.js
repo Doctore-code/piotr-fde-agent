@@ -5,6 +5,7 @@
 import { SYSTEM_PROMPT, buildUserTurn } from "./prompt.js";
 import { checkAndIncrementBudget, reserveNeurons, settleNeurons } from "./limiter_client.js";
 import { classifyAttack } from "./tripwire.js";
+import { polishReply } from "./reply_polish.js";
 
 export const MAX_MESSAGE_LENGTH = 2000;
 export const MAX_HISTORY_MESSAGES = 6;
@@ -156,6 +157,16 @@ function extractText(result) {
   return raw.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
 }
 
+/**
+ * True when the model stopped because it ran out of answer tokens. One
+ * response shape says so (finish_reason); the other only reports how many
+ * tokens the answer has.
+ */
+function wasCutOff(result) {
+  if (result?.choices?.[0]?.finish_reason === "length") return true;
+  return isAmount(result?.usage?.completion_tokens) && result.usage.completion_tokens >= MAX_OUTPUT_TOKENS;
+}
+
 async function runModel(env, model, messages) {
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -166,7 +177,7 @@ async function runModel(env, model, messages) {
       env.AI.run(model, { messages, max_tokens: MAX_OUTPUT_TOKENS, temperature: 0.3, ...(MODEL_OPTIONS[model] || {}) }),
       timeout,
     ]);
-    return { text: extractText(result), usage: result?.usage };
+    return { text: polishReply(extractText(result), { truncated: wasCutOff(result) }), usage: result?.usage };
   } finally {
     clearTimeout(timer);
   }
@@ -315,8 +326,9 @@ async function admit(env, keyId, ip, reserve) {
  * Order of work: validate the input, run the tripwire (plain text matching,
  * costs nothing), admit the request in the Durable Object (request limits
  * plus a reservation for the model call), call the model with the
- * conversation wrapped as untrusted data, replace the reservation with the
- * real cost, check the reply for leaked instructions.
+ * conversation wrapped as untrusted data, tidy the reply (reply_polish.js),
+ * replace the reservation with the real cost, check the reply for leaked
+ * instructions.
  *
  * Never throws for expected cases: returns { ok: true, reply, flagged, meta }
  * or { ok: false, errorCode, error }.

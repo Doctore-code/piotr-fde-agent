@@ -9,8 +9,9 @@
 
   const STORAGE_KEY = "piotr-agent-conversation";
   const MAX_HISTORY = 6;
-  const TYPICAL_ANSWER_NEURONS = 220;
-  const WORST_CASE_QUESTION_NEURONS = 900;
+  const TYPICAL_ANSWER_NEURONS = 250;
+  const WORST_CASE_QUESTION_NEURONS = 1000;
+  const SESSION_CHECK_FAILED = "Nie udało się sprawdzić dostępu. Odśwież stronę albo spróbuj ponownie za chwilę.";
   const KEY_IN_QUERY_HINT = "Kod podany w adresie po znaku zapytania nie jest przyjmowany. Wklej kod poniżej.";
   const GREETING =
     "Cześć! Jestem agentem rekrutacyjnym Piotra. Zapytaj o jego doświadczenie, projekty, mocne i słabe strony, " +
@@ -37,6 +38,9 @@
 
   let conversation = [];
   let busy = false;
+  // A question that could not be sent because the session had ended. It is put
+  // back into the box after signing in again.
+  let pendingQuestion = "";
 
   // ---------- helpers ----------
 
@@ -112,17 +116,34 @@
 
   // ---------- rendering ----------
 
-  // Turns **bold** into <strong> using DOM nodes only.
+  // Splits a line into plain, **bold**, *italic* and `code` runs. An asterisk
+  // with a space next to it ("2 * 3") is left alone. Pure, so it is tested
+  // without a browser.
+  function inlineTokens(text) {
+    const tokens = [];
+    const pattern = /\*\*([^*\n]+)\*\*|`([^`\n]+)`|\*([^*\s](?:[^*\n]*[^*\s])?)\*/g;
+    let last = 0;
+    let match;
+    while ((match = pattern.exec(text)) !== null) {
+      if (match.index > last) tokens.push({ type: "text", text: text.slice(last, match.index) });
+      if (match[1] !== undefined) tokens.push({ type: "strong", text: match[1] });
+      else if (match[2] !== undefined) tokens.push({ type: "code", text: match[2] });
+      else tokens.push({ type: "em", text: match[3] });
+      last = pattern.lastIndex;
+    }
+    if (last < text.length) tokens.push({ type: "text", text: text.slice(last) });
+    return tokens;
+  }
+
+  // Formatting is built from DOM nodes only; the text of every run goes in as text.
   function appendInline(parent, text) {
-    const parts = text.split(/(\*\*[^*\n]+\*\*)/g);
-    for (const part of parts) {
-      if (!part) continue;
-      if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) {
-        const strong = document.createElement("strong");
-        strong.textContent = part.slice(2, -2);
-        parent.appendChild(strong);
+    for (const token of inlineTokens(text)) {
+      if (token.type === "text") {
+        parent.appendChild(document.createTextNode(token.text));
       } else {
-        parent.appendChild(document.createTextNode(part));
+        const node = document.createElement(token.type);
+        node.textContent = token.text;
+        parent.appendChild(node);
       }
     }
   }
@@ -195,11 +216,15 @@
   function addTyping() {
     const node = document.createElement("div");
     node.className = "message agent";
-    node.setAttribute("aria-label", "Agent pisze odpowiedź");
+    node.setAttribute("role", "status");
+    const spoken = document.createElement("span");
+    spoken.className = "visually-hidden";
+    spoken.textContent = "Agent pisze odpowiedź…";
     const dots = document.createElement("span");
     dots.className = "typing";
+    dots.setAttribute("aria-hidden", "true");
     for (let i = 0; i < 3; i++) dots.appendChild(document.createElement("span"));
-    node.appendChild(dots);
+    node.append(spoken, dots);
     el.messages.appendChild(node);
     el.messages.scrollTop = el.messages.scrollHeight;
     return node;
@@ -226,6 +251,14 @@
     el.counter.textContent = `${el.question.value.length} / 2000`;
   }
 
+  // Puts a question that was not answered back into the box, unless the user
+  // has already started typing something else.
+  function restoreQuestion(text) {
+    if (el.question.value.trim()) return;
+    el.question.value = text;
+    resizeQuestion();
+  }
+
   // ---------- actions ----------
 
   function openChat(usage) {
@@ -233,6 +266,10 @@
     renderConversation();
     setQuota(usage);
     show("chat");
+    if (pendingQuestion) {
+      restoreQuestion(pendingQuestion);
+      pendingQuestion = "";
+    }
     el.question.focus();
   }
 
@@ -261,7 +298,7 @@
     if (!question || busy) return;
 
     el.suggestions.hidden = true;
-    addMessage("user", question);
+    const asked = addMessage("user", question);
     el.question.value = "";
     resizeQuestion();
     setBusy(true);
@@ -285,13 +322,32 @@
       }
       setQuota(payload.meta);
     } else if (status === 401) {
-      openLogin("Sesja wygasła. Zaloguj się ponownie linkiem lub kodem z wiadomości e-mail.");
+      pendingQuestion = question;
+      openLogin("Sesja wygasła. Zaloguj się ponownie linkiem lub kodem z wiadomości e-mail. Twoje pytanie wróci do pola po zalogowaniu.");
       return;
     } else {
+      // Nothing was answered: the question leaves the transcript and returns
+      // to the box, so it can be corrected or sent again.
+      asked.remove();
+      restoreQuestion(question);
+      el.suggestions.hidden = conversation.length > 0;
       addMessage("error", payload.error || "Coś poszło nie tak. Spróbuj ponownie.");
       if (payload.meta) setQuota(payload.meta);
     }
     el.question.focus();
+  }
+
+  // Reads "key" from the part of the address after "#". Not URLSearchParams:
+  // that reads "+" as a space and would change a key that contains one.
+  // Returns "" when the link carries no key.
+  function keyFromHash(hash) {
+    const match = /(?:^|[#&])key=([^&]*)/.exec(String(hash || ""));
+    if (!match) return "";
+    try {
+      return decodeURIComponent(match[1]).trim();
+    } catch {
+      return match[1].trim();
+    }
   }
 
   // The personal link carries the key after "#", which browsers never send to
@@ -300,7 +356,7 @@
   // the address bar and history before anything else happens.
   function takeKeyFromUrl() {
     const url = new URL(window.location.href);
-    const key = new URLSearchParams(url.hash.replace(/^#/, "")).get("key");
+    const key = keyFromHash(url.hash);
     const keyInQuery = url.searchParams.has("key");
     if (key || keyInQuery) {
       url.searchParams.delete("key");
@@ -373,9 +429,12 @@
       await login(key);
       return;
     }
-    const { payload } = await api("/api/session");
+    const { status, payload } = await api("/api/session");
     if (payload && payload.success && payload.data && payload.data.authenticated) {
       openChat(payload.data.usage);
+    } else if (status === 0 || status >= 500) {
+      // The check itself failed, so say that instead of showing a login form without a word.
+      openLogin(status === 0 ? payload.error : SESSION_CHECK_FAILED);
     } else {
       openLogin(keyInQuery ? KEY_IN_QUERY_HINT : "");
     }
