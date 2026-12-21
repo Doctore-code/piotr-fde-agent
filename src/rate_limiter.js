@@ -6,7 +6,16 @@
 // 3 evaluator keys x 20/day each must each be independently guaranteed their
 // full allowance, so the global cap has to be at least 3 * PER_KEY_DAILY_LIMIT.
 const PER_KEY_DAILY_LIMIT = 20;
-const GLOBAL_DAILY_LIMIT = 60;
+const EVALUATOR_RESERVED_DAILY_LIMIT = 60; // 3 * PER_KEY_DAILY_LIMIT, untouched by public traffic
+
+// Found in review: before this, /api/access handed out one of the SAME 3
+// evaluator keys to anyone who loaded the web page, so random visitors
+// could burn through the evaluator's own daily allowance before they ever
+// tried it themselves. Fix: self-service web traffic gets its own key
+// (DEMO_API_KEY_PUBLIC) with its own, separate, smaller daily budget, so it
+// can never eat into the reserved evaluator capacity above.
+export const PUBLIC_KEY_DAILY_LIMIT = 15;
+export const GLOBAL_DAILY_LIMIT = EVALUATOR_RESERVED_DAILY_LIMIT + PUBLIC_KEY_DAILY_LIMIT;
 const IP_BURST_LIMIT = 8;
 const IP_BURST_WINDOW_MS = 60 * 1000;
 const BUDGET_WARNING_RATIO = 0.8; // log a warning on every request once global usage is at/above 80% of the daily cap (not deduped to a single "first crossing" log)
@@ -39,7 +48,12 @@ export class RateLimiter {
   async ensureLoaded() {
     if (this.loaded) return;
     const stored = await this.ctx.storage.get("state");
-    if (stored) this.state = stored;
+    if (stored) {
+      // Backfill fields added after this DO instance may have already
+      // persisted a state object from an older deploy - without this,
+      // issue_access throws on an existing-today instance that predates it.
+      this.state = { ipWindows: {}, accessIssueWindows: {}, ...stored };
+    }
     this.loaded = true;
     this.maybeResetForNewDay();
   }
@@ -65,7 +79,8 @@ export class RateLimiter {
     await this.ensureLoaded();
     this.maybeResetForNewDay();
 
-    const { action, keyId, ip } = await request.json();
+    const { action, keyId, ip, keyLimit } = await request.json();
+    const effectiveKeyLimit = keyLimit || PER_KEY_DAILY_LIMIT;
 
     if (action === "check_and_increment") {
       // IP burst check (sliding-ish fixed window, reset after IP_BURST_WINDOW_MS)
@@ -85,12 +100,12 @@ export class RateLimiter {
       }
 
       const keyCount = this.state.perKey[keyId] || 0;
-      if (keyCount >= PER_KEY_DAILY_LIMIT) {
+      if (keyCount >= effectiveKeyLimit) {
         return Response.json({
           allowed: false,
           reason: "key_daily_limit",
           keyCount,
-          keyLimit: PER_KEY_DAILY_LIMIT,
+          keyLimit: effectiveKeyLimit,
           globalCount: this.state.globalCount,
           globalLimit: GLOBAL_DAILY_LIMIT,
         });
@@ -130,7 +145,7 @@ export class RateLimiter {
         globalCount: this.state.globalCount,
         globalLimit: GLOBAL_DAILY_LIMIT,
         keyCount: this.state.perKey[keyId],
-        keyLimit: PER_KEY_DAILY_LIMIT,
+        keyLimit: effectiveKeyLimit,
       });
     }
 

@@ -37,12 +37,15 @@ szczerze i bez ubarwiania, ale też bez niepotrzebnego podkopywania kandydata:
 
 Główna, udokumentowana kompetencja zawodowa Piotra to QA / testing (7+ lat, fintech/payments) - nie
 etat software engineera. Jego doświadczenie deweloperskie pochodzi z kilku solowych projektów
-AI-assisted development ("vibe coding", od ok. 2 miesięcy), w których samodzielnie przeszedł całą
-drogę od wymagań do działającej produkcyjnie aplikacji (FitMonika, Anabolik, ReplyMate, Novvelio) -
-włącznie z architekturą, bezpieczeństwem, synchronizacją danych i wdrożeniem. To realna, sprawdzalna
-umiejętność (ma żywe, działające aplikacje), tylko inna niż wieloletni etat programisty - dla roli
-Forward Deployed Engineer (praca blisko klienta, szybkie dostarczanie rozwiązań, pełna
-odpowiedzialność end-to-end) to kombinacja, która ma sens, i tak należy ją przedstawiać: uczciwie
-nazwana, ale z naciskiem na to, co faktycznie umie pokazać, a nie na to, czego nie ma na etacie.
+AI-assisted development ("vibe coding", od ok. 2 miesięcy). Dwa z nich są ukończone i wdrożone
+produkcyjnie: FitMonika i Anabolik - pełna droga od wymagań do działającej, wdrożonej aplikacji,
+włącznie z architekturą, synchronizacją danych i wdrożeniem. Dwa kolejne są w trakcie budowy, nie
+ukończone: ReplyMate (budowana produkcyjna aplikacja SaaS) i Novvelio (w trakcie rozwoju) - mówiąc
+o nich, trzeba to wprost nazwać jako "w budowie", a nie przedstawiać jako gotowe/wdrożone. To realna,
+sprawdzalna umiejętność (dwie żywe, działające aplikacje plus dwie kolejne w aktywnym rozwoju), tylko
+inna niż wieloletni etat programisty - dla roli Forward Deployed Engineer (praca blisko klienta,
+szybkie dostarczanie rozwiązań, pełna odpowiedzialność end-to-end) to kombinacja, która ma sens, i
+tak należy ją przedstawiać: uczciwie nazwana, tylko faktami z tego CV, z naciskiem na to, co
+faktycznie umie pokazać, a nie na to, czego nie ma na etacie.
 Nie wolno twierdzić, że Piotr jest wieloletnim etatowym software engineerem - to byłoby nieprawdą.
 `.trim();

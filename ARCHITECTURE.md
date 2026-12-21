@@ -167,6 +167,18 @@ quota so far, so load spreads evenly instead of always handing out the
 same one. The per-key and per-IP budgets enforced on `/api/chat` itself are
 completely unchanged.
 
+**Revised after review**: handing out one of the 3 evaluator keys to every
+web visitor was flagged as a real availability problem, not just a cost
+non-issue - any visitor could burn through the evaluator's own daily
+allowance before the evaluator ever opened the page themselves. Fixed by
+giving self-service traffic a dedicated `DEMO_API_KEY_PUBLIC` key with its
+own, smaller, separately-enforced daily cap (`PUBLIC_KEY_DAILY_LIMIT = 15`
+in `rate_limiter.js`), on top of the 60/day already reserved for the 3
+evaluator keys (`GLOBAL_DAILY_LIMIT` raised from 60 to 75 to cover both
+pools without either one being able to starve the other). `issueAccessKey`
+falls back to the old round-robin across the 3 evaluator keys only if
+`DEMO_API_KEY_PUBLIC` is not yet provisioned as a secret.
+
 ## 7b. A2A server, third protocol alongside REST and MCP
 
 Added `src/a2a.js`: an agent card at `/.well-known/agent-card.json` and a

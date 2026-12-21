@@ -48,7 +48,9 @@ export async function requireAuth(request, env, { adminOnly = false } = {}) {
   if (env.ADMIN_API_KEY && (await timingSafeEqual(token, env.ADMIN_API_KEY))) {
     return { ok: true, role: "admin", token };
   }
-  const demoKeys = [env.DEMO_API_KEY_1, env.DEMO_API_KEY_2, env.DEMO_API_KEY_3].filter(Boolean);
+  const demoKeys = [env.DEMO_API_KEY_1, env.DEMO_API_KEY_2, env.DEMO_API_KEY_3, env.DEMO_API_KEY_PUBLIC].filter(
+    Boolean
+  );
   for (const key of demoKeys) {
     if (await timingSafeEqual(token, key)) {
       return { ok: true, role: "demo", token };
@@ -62,11 +64,11 @@ export function getRateLimiterStub(env) {
   return env.RATE_LIMITER.get(id);
 }
 
-export async function checkAndIncrementBudget(env, keyId, ip) {
+export async function checkAndIncrementBudget(env, keyId, ip, keyLimit) {
   const stub = getRateLimiterStub(env);
   const res = await stub.fetch("https://rate-limiter/internal", {
     method: "POST",
-    body: JSON.stringify({ action: "check_and_increment", keyId, ip }),
+    body: JSON.stringify({ action: "check_and_increment", keyId, ip, keyLimit }),
   });
   return res.json();
 }
@@ -81,13 +83,19 @@ export async function getBudgetStats(env) {
 }
 
 // Self-service access: the web chat calls this once per browser session
-// instead of asking a human to copy-paste a secret into a text box. It
-// still hands out one of the exact same DEMO_API_KEY_* values used by the
-// manual flow (so the security model - per-key daily cap, per-IP burst,
-// global cap - is entirely unchanged) and is itself IP-rate-limited via the
-// RateLimiter DO so it can't be used to mint unlimited fresh keys. The key
-// handed out is whichever demo key has used the least of its daily quota so
-// far, so load spreads evenly instead of always handing out DEMO_API_KEY_1.
+// instead of asking a human to copy-paste a secret into a text box. It is
+// itself IP-rate-limited via the RateLimiter DO so it can't be used to mint
+// unlimited fresh keys.
+//
+// Found in review: this used to hand out one of the SAME 3 evaluator keys
+// that MKM Labs itself would be given by email, so any random visitor to
+// the page could burn through the evaluator's own daily budget before they
+// ever opened the solution. Fix: self-service traffic gets a dedicated
+// DEMO_API_KEY_PUBLIC, with its own separate (smaller) daily cap enforced
+// in rate_limiter.js (PUBLIC_KEY_DAILY_LIMIT), so it can never touch the
+// evaluator keys' reserved capacity. Falls back to the old round-robin
+// across the 3 evaluator keys only if DEMO_API_KEY_PUBLIC has not been
+// provisioned yet, so this does not hard-break before that secret is set.
 export async function issueAccessKey(env, ip) {
   const stub = getRateLimiterStub(env);
   const issueRes = await stub.fetch("https://rate-limiter/internal", {
@@ -97,6 +105,10 @@ export async function issueAccessKey(env, ip) {
   const issue = await issueRes.json();
   if (!issue.allowed) {
     return { ok: false, error: "Za dużo prób uzyskania dostępu z tego adresu. Spróbuj ponownie za godzinę." };
+  }
+
+  if (env.DEMO_API_KEY_PUBLIC) {
+    return { ok: true, apiKey: env.DEMO_API_KEY_PUBLIC };
   }
 
   const demoKeys = [env.DEMO_API_KEY_1, env.DEMO_API_KEY_2, env.DEMO_API_KEY_3].filter(Boolean);

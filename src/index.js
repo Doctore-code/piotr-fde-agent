@@ -110,11 +110,18 @@ async function handleAdminStats(request, env) {
 
 async function handleAccess(request, env) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const issued = await issueAccessKey(env, ip);
+  let issued;
+  try {
+    issued = await issueAccessKey(env, ip);
+  } catch {
+    return jsonResponse({ success: false, error: "Usługa wydawania dostępu jest tymczasowo niedostępna." }, 503);
+  }
   if (!issued.ok) {
     return jsonResponse({ success: false, error: issued.error }, 429);
   }
-  return jsonResponse({ success: true, data: { api_key: issued.apiKey } });
+  const response = jsonResponse({ success: true, data: { api_key: issued.apiKey } });
+  response.headers.set("Cache-Control", "no-store");
+  return response;
 }
 
 async function handleHealth(request, env) {

@@ -128,7 +128,7 @@ describe("answerCvQuestion - happy path", () => {
     expect(result.flagged).toBe(false);
     expect(typeof result.reply).toBe("string");
     expect(result.reply.length).toBeGreaterThan(0);
-    expect(result.meta.daily_limit).toBe(60);
+    expect(result.meta.daily_limit).toBe(75);
   });
 
   it("passes the system prompt + a single wrapped user turn to the model (history never sent as its own role turns)", async () => {
