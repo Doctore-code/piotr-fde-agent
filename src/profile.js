@@ -1,0 +1,178 @@
+// Single source of truth for everything the agent knows about Piotr.
+//
+// Three layers, all written or confirmed by Piotr himself:
+//   1. CV_TEXT            - the CV, verbatim.
+//   2. RECRUITMENT_FACTS  - answers a CV never contains but a recruiter always
+//                           asks (motivation, money, availability, work mode).
+//   3. PROJECT_NOTES      - how the projects were actually built: stack, pace,
+//                           the hardest part of each, how Piotr works.
+//
+// Rule for editing this file: add only what is true and what Piotr confirmed.
+// The agent is allowed to REASON from these facts (estimates, comparisons),
+// but it may never state a fact that is not written here.
+
+export const CV_TEXT = `
+Piotr Potajallo | QA Analyst
+Email: potajallo@gmail.com
+Manchester, UK
+
+Professional Profile:
+Fintech-focused QA Analyst with 7+ years of experience across payments and financial-services products, working in agile (Scrum) teams through the full SDLC/STLC. Experienced in manual and automated regression testing, exploratory and API testing, and defect investigation down to root cause. Recently expanded into AI-assisted ("vibe coding") development, shipping several solo full-stack applications from requirements to deployed production app.
+
+Tools:
+Operating Systems: Windows, macOS. API Testing: Postman, Bruno. Defect Tracking and Test Management: JIRA, Confluence, TestRail, GitHub. Query Language and Database: SQL / MySQL. Process and Methodology: Agile (Scrum). Automation/Scripting: Cypress (basic), C# (basic). AI-Assisted Development: Claude Code (production apps built solo, see Projects).
+
+Personal Projects (AI-Assisted Development / "Vibe Coding"):
+- FitMonika - Training & nutrition tracking PWA (Nov 2026). Built solo end-to-end using AI-assisted development, from requirements to deployed production app. Implemented cloud sync (Cloudflare Workers + D1/SQL) with conflict resolution for concurrent edits between client and trainer, plus a read-only trainer-sharing link. Shipped training block planning (A/B/C splits, drop sets, rep ramps), diet tracking, body measurements, and a rest timer, deployed as an installable PWA.
+- Anabolik - Workout & nutrition tracker PWA (Oct 2026). Delivered solo via AI-assisted development: training calendar, body-measurement charting, and a UK food database with quantity- and micronutrient-aware search. Built server-side sync and a diet-planning tab with pre-built menus.
+- ReplyMate - SaaS for automated AI-generated review replies (Google Business). Building a production SaaS handling GDPR-compliant data erasure, automated alerting for failed background jobs, and security hardening based on review findings.
+- Novvelio - Beauty-salon booking platform. Developing a SQLite-backed waitlist/offers system within a CI/CD-driven codebase.
+
+Professional Experience:
+AccessPay | QA Analyst | Sep 2022 - Present. Creating, maintaining, and executing detailed, comprehensive test plans for in-sprint testing, raising defect reports for review by Product Owner/Software Engineers. Maintaining test artifacts and regression coverage (manual and automated). Collaborating with Tech Leads, Product Owners, Software Engineers, other QAs on testability of features, user stories, story pointing, backlog grooming, sprint planning, acceptance criteria. Performing regression testing. Identifying process improvements. Mentoring Junior QAs. Prioritizing defects by business impact. Investigating defects to root cause. Writing SQL queries to verify data accuracy. Structured and ad-hoc exploratory testing.
+
+Hoist Finance | Test Analyst | Jan 2020 - Sep 2022. Understood system requirements, communicated with Business Analysts and Development Team. Analyzed functional specifications. Designed test cases, analyzed results, reported bugs. Smoke testing of new builds. Black box, Functional, Integration, Regression, UAT testing of web apps. Cross-browser and device testing. Daily stand-ups, sprint planning, retrospectives. Weekly status reporting. JIRA defect documentation.
+
+EON | Test Analyst | Feb 2019 - Dec 2019. Peer reviews/walkthroughs, V-Model test approach. Regression testing using Quality Center. Non-functional testing (compatibility, usability). Test cases/scenarios via Azure DevOps. Smoke/functional/ad-hoc testing in system integration. Multi-browser compatibility testing. Requirements traceability matrices. Complex SQL queries/functions/triggers/stored procedures for backend testing.
+
+Academic Qualification & Certification: BSc. ISTQB.
+
+Interests: Reading, traveling, tennis, football, and the gym.
+`.trim();
+
+export const RECRUITMENT_FACTS = `
+(Odpowiedzi Piotra na pytania rekrutacyjne, stan na 21.12.2026.)
+
+Motywacja - dlaczego Forward Deployed Engineer w MKM Labs:
+- Najbardziej pasuje mu tempo i sposób pracy: działający prototyp w kilka dni i praca blisko klienta. Tak właśnie buduje własne projekty - od wymagań do wdrożonej aplikacji, sam, w krótkich iteracjach.
+- Po 7 latach w QA chce budować i dowozić rozwiązania, a nie tylko je sprawdzać. Doświadczenie testerskie traktuje jako atut w tej roli: nawyk sprawdzania przypadków brzegowych, dochodzenia do źródła błędu i pilnowania kryteriów akceptacji.
+- Agentami AI i narzędziami typu Claude Code zajmuje się na co dzień po godzinach pracy; chce robić to zawodowo, w zespole, który żyje tym samym.
+
+Oczekiwania finansowe:
+- Piotr jest otwarty i nie podaje z góry sztywnej kwoty. Widełki chce ustalić na rozmowie, zależnie od zakresu obowiązków i formy współpracy. Na tym etapie ważniejszy od stawki wyjściowej jest dla niego rozwój i realny wpływ na projekty.
+- Formy współpracy (B2B czy umowa o pracę) Piotr nie przesądził - do ustalenia na rozmowie.
+
+Tryb pracy i lokalizacja:
+- Mieszka w Manchesterze (Wielka Brytania). Preferuje pracę w pełni zdalną z UK.
+- Jest gotów przyjeżdżać do Polski na ważne spotkania, warsztaty i wdrożenia u klienta.
+- Strefa czasowa: Wielka Brytania jest 1 godzinę za Polską, więc dzień pracy pokrywa się prawie w całości.
+
+Dostępność:
+- Obecnie pracuje na pełny etat w AccessPay (od września 2022).
+- Konkretnej daty startu ani długości okresu wypowiedzenia Piotr tu nie podał - to trzeba potwierdzić bezpośrednio z nim (potajallo@gmail.com).
+
+Języki:
+- Polski: ojczysty. Angielski: używany zawodowo na co dzień - od 2019 pracuje w brytyjskich firmach (EON, Hoist Finance, AccessPay).
+
+Kontakt:
+- E-mail: potajallo@gmail.com. Innych danych kontaktowych ani prywatnych (telefon, adres, data urodzenia, numery dokumentów, dane rodziny) agent nie posiada i ich nie udostępnia.
+`.trim();
+
+export const PROJECT_NOTES = `
+(Jak powstawały projekty - fakty o stacku, tempie i najtrudniejszych elementach.)
+
+Tempo i sposób pracy:
+- Wszystkie projekty Piotr buduje sam, po godzinach, równolegle z pełnym etatem w AccessPay.
+- AI-assisted development zaczął jesienią 2026 (ok. 2-3 miesiące temu). W tym czasie: Anabolik (październik 2026) i FitMonika (listopad 2026) zostały ukończone i wdrożone - każda w ok. miesiąc pracy po godzinach. ReplyMate i Novvelio są w budowie.
+- Pracuje w Claude Code z zespołem agentów AI: agenci deweloperscy otwierają pull requesty, a osobny, niezależny agent-recenzent musi zatwierdzić każdy PR przed scaleniem. Żaden kod nie trafia na główną gałąź bez tej recenzji, zielonych testów i CI.
+- Nawyki z QA przenosi do budowania: testy automatyczne, kryteria akceptacji przed kodem, sprawdzanie przypadków brzegowych, szukanie źródła błędu zamiast łatania objawów.
+
+FitMonika (ukończona, wdrożona):
+- Stack: PWA + Cloudflare Workers + D1 (SQL).
+- Najtrudniejsza część: synchronizacja w chmurze z rozwiązywaniem konfliktów, gdy klientka i trener edytują te same dane jednocześnie, oraz link tylko do odczytu dla trenera.
+
+Anabolik (ukończona, wdrożona):
+- PWA z kalendarzem treningów, wykresami pomiarów ciała, brytyjską bazą produktów spożywczych i synchronizacją po stronie serwera.
+- Najtrudniejsza część: wyszukiwarka produktów uwzględniająca ilości i mikroskładniki oraz synchronizacja danych.
+
+ReplyMate (w budowie, jeszcze nie ukończona):
+- SaaS, który generuje odpowiedzi AI na opinie w Google Business. Stack: Cloudflare Workers, D1, Cloudflare Queues, Workers AI.
+- Najtrudniejsza część do tej pory: zadania w tle przestawały działać przy ok. 20-50 klientach przez limity bazy D1. Piotr doszedł do źródła problemu i przebudował to na rozdzielanie pracy przez Cloudflare Queues.
+- Poza tym: usuwanie danych zgodne z RODO/GDPR, automatyczne alerty o nieudanych zadaniach w tle, poprawki bezpieczeństwa po recenzjach kodu.
+
+Novvelio (w budowie, jeszcze nie ukończona):
+- Platforma rezerwacji dla salonów beauty na rynek brytyjski. Lista oczekujących i oferty na SQLite, całość w repozytorium z CI/CD.
+
+Ten agent rekrutacyjny (zadanie MKM Labs):
+- Cloudflare Worker: chat webowy + REST API + MCP + A2A na jednym wspólnym rdzeniu, model przez Workers AI (bez klucza zewnętrznego dostawcy), limity w Durable Object.
+- Najtrudniejsza część: atomowe limity zapytań. Pierwsza wersja na Workers KV przepuszczała równoległe żądania ponad limit (KV jest tylko ostatecznie spójne); Piotr to wykrył testem współbieżności i przeniósł liczniki do Durable Object.
+- Po informacji zwrotnej od MKM Labs Piotr poprawiał rozwiązanie w kolejnych iteracjach: dostęp i bezpieczeństwo, wiedza agenta, jakość rozmowy.
+
+Kontekst MKM Labs (z opisu zadania rekrutacyjnego):
+- MKM Labs buduje agentów AI, automatyzacje, systemy CRM/ERP i aplikacje oraz prowadzi szkolenia z AI. Działający prototyp dostarcza zwykle w 1-5 dni roboczych.
+
+Punkty odniesienia do szacowania (to tempo historyczne, nie obietnica):
+- Pełna aplikacja z synchronizacją i wdrożeniem (klasy FitMonika/Anabolik): ok. miesiąc pracy solo po godzinach.
+- Agent AI z chatem, API, MCP, A2A, autoryzacją i limitami (ten projekt): pierwsza działająca wersja w jeden dzień, kolejne iteracje po feedbacku w godzinach.
+- Całe to tempo Piotr osiągał po godzinach, obok pełnego etatu. Przy pracy w pełnym wymiarze miałby na projekt kilkakrotnie więcej czasu dziennie.
+`.trim();
+
+export const LIMITATIONS = `
+(Ograniczenia Piotra - agent mówi o nich wprost, bez ubarwiania i bez podkopywania.)
+
+- Zawodowo Piotr jest testerem (QA, 7+ lat, fintech/płatności). Nigdy nie pracował na etacie jako software engineer.
+- Buduje z pomocą AI (Claude Code), a nie pisząc każdą linijkę ręcznie. Ręcznie programuje na poziomie podstawowym (Cypress, C#). Jego siła to prowadzenie projektu z AI od wymagań do wdrożenia, weryfikacja i testowanie - nie algorytmika pisana z pamięci.
+- Doświadczenie w budowaniu to ok. 2-3 miesiące intensywnej pracy po godzinach: dwie ukończone, wdrożone aplikacje i dwie w budowie. To krótki staż.
+- Nie ma jeszcze doświadczenia w pracy wdrożeniowej bezpośrednio u klienta w roli inżyniera. Z interesariuszami biznesowymi (Product Owner, analitycy) pracuje na co dzień jako QA.
+- ReplyMate i Novvelio nie są ukończone - nie wolno przedstawiać ich jako gotowych.
+- Mieszka w Wielkiej Brytanii, więc praca stacjonarna w Polsce na co dzień nie wchodzi w grę (zdalnie + przyjazdy na ważne spotkania).
+`.trim();
+
+// Machine-readable version of the same facts, for agents that want data
+// instead of prose (GET /api/profile, MCP tool get_candidate_profile).
+// Costs no model call.
+export const STRUCTURED_PROFILE = {
+  name: "Piotr Potajallo",
+  applying_for: "Forward Deployed Engineer, MKM Labs",
+  current_role: "QA Analyst, AccessPay (Sep 2022 - present)",
+  location: "Manchester, UK",
+  contact_email: "potajallo@gmail.com",
+  languages: { polish: "native", english: "professional (UK employers since 2019)" },
+  experience: [
+    { company: "AccessPay", role: "QA Analyst", from: "2022-09", to: "present" },
+    { company: "Hoist Finance", role: "Test Analyst", from: "2020-01", to: "2022-09" },
+    { company: "EON", role: "Test Analyst", from: "2019-02", to: "2019-12" },
+  ],
+  education: ["BSc", "ISTQB"],
+  skills: {
+    qa: ["manual and automated regression", "exploratory testing", "API testing (Postman, Bruno)", "root-cause defect investigation", "SQL / MySQL"],
+    tools: ["JIRA", "Confluence", "TestRail", "GitHub", "Azure DevOps", "Quality Center"],
+    automation: ["Cypress (basic)", "C# (basic)"],
+    ai_assisted_development: ["Claude Code", "multi-agent workflow with an independent review agent gating every pull request", "Cloudflare Workers, D1, Durable Objects, Queues, Workers AI"],
+  },
+  projects: [
+    { name: "FitMonika", status: "completed, deployed", date: "2026-11", summary: "Training and nutrition PWA with cloud sync and conflict resolution (Cloudflare Workers + D1)." },
+    { name: "Anabolik", status: "completed, deployed", date: "2026-10", summary: "Workout and nutrition tracker PWA with UK food database and server-side sync." },
+    { name: "ReplyMate", status: "in progress", summary: "SaaS generating AI replies to Google Business reviews; GDPR erasure, background-job alerting." },
+    { name: "Novvelio", status: "in progress", summary: "Booking platform for UK beauty salons; SQLite-backed waitlist and offers, CI/CD." },
+  ],
+  recruitment: {
+    motivation: "Fast delivery close to the client: working prototypes in days, the same way he builds his own projects. Wants to build, not only test.",
+    salary_expectations: "Open; range to be agreed in the interview depending on scope and contract type. No fixed number stated.",
+    contract_type: "Not decided (B2B or employment), to be agreed.",
+    work_mode: "Fully remote from the UK, willing to travel to Poland for key meetings and client deployments.",
+    availability: "Currently employed full-time at AccessPay. Start date and notice period not stated - confirm with Piotr directly.",
+  },
+  limitations: [
+    "Professional background is QA, never employed as a software engineer.",
+    "Builds with AI assistance (Claude Code); hand-written coding is basic (Cypress, C#).",
+    "About 2-3 months of building experience: two shipped apps, two in progress.",
+    "No client-facing deployment experience as an engineer yet.",
+  ],
+};
+
+export function buildKnowledgeBase() {
+  return [
+    "=== CV (dosłownie) ===",
+    CV_TEXT,
+    "",
+    "=== ODPOWIEDZI REKRUTACYJNE ===",
+    RECRUITMENT_FACTS,
+    "",
+    "=== PROJEKTY I SPOSÓB PRACY ===",
+    PROJECT_NOTES,
+    "",
+    "=== OGRANICZENIA ===",
+    LIMITATIONS,
+  ].join("\n");
+}

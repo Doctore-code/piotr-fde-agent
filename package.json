@@ -1,6 +1,6 @@
 {
   "name": "piotr-fde-agent",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,8 +10,8 @@
     "secret:demo1": "wrangler secret put DEMO_API_KEY_1",
     "secret:demo2": "wrangler secret put DEMO_API_KEY_2",
     "secret:demo3": "wrangler secret put DEMO_API_KEY_3",
-    "secret:public": "wrangler secret put DEMO_API_KEY_PUBLIC",
-    "secret:admin": "wrangler secret put ADMIN_API_KEY"
+    "secret:admin": "wrangler secret put ADMIN_API_KEY",
+    "secret:session": "wrangler secret put SESSION_SECRET"
   },
   "devDependencies": {
     "js-yaml": "^5.5.0",

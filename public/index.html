@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Agent rekrutacyjny Piotra Potajallo, kandydata na Forward Deployed Engineer.">
+  <title>Piotr Potajallo · agent rekrutacyjny</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Przejdź do treści</a>
+
+  <header class="topbar">
+    <div class="identity">
+      <span class="avatar" aria-hidden="true">PP</span>
+      <div>
+        <h1>Piotr Potajallo</h1>
+        <p>Agent rekrutacyjny · kandydat na Forward Deployed Engineer</p>
+      </div>
+    </div>
+    <div class="topbar-actions" id="session-actions" hidden>
+      <span class="quota" id="quota" aria-live="polite"></span>
+      <button type="button" class="button ghost" id="new-chat">Nowa rozmowa</button>
+      <button type="button" class="button ghost" id="logout">Wyloguj</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="card loading" id="view-loading" aria-live="polite">
+      <p>Sprawdzam dostęp…</p>
+    </section>
+
+    <section class="card login" id="view-login" hidden aria-labelledby="login-title">
+      <h2 id="login-title">Dostęp z zaproszenia</h2>
+      <p>Ten agent odpowiada na pytania o doświadczenie, projekty i kandydaturę Piotra. Dostęp mają osoby oceniające rekrutację.</p>
+      <p>Najprościej: otwórz osobisty link z wiadomości e-mail, zalogujesz się automatycznie. Możesz też wpisać kod dostępu z tej wiadomości.</p>
+      <form id="login-form" novalidate>
+        <label for="access-code">Kod dostępu</label>
+        <div class="row">
+          <input id="access-code" name="access-code" type="password" autocomplete="off" spellcheck="false" maxlength="200" required aria-describedby="login-error">
+          <button type="submit" class="button primary" id="login-submit">Wejdź</button>
+        </div>
+        <p class="form-error" id="login-error" role="alert" hidden></p>
+      </form>
+      <p class="hint">Kod nie jest zapisywany w przeglądarce. Po zalogowaniu serwer ustawia ciasteczko sesji niedostępne dla skryptów, ważne 12 godzin.</p>
+    </section>
+
+    <section class="chat" id="view-chat" hidden aria-label="Rozmowa z agentem">
+      <div class="messages" id="messages" role="log" aria-live="polite" aria-relevant="additions" tabindex="0"></div>
+
+      <div class="suggestions" id="suggestions" aria-label="Przykładowe pytania">
+        <button type="button" class="chip">Jakie doświadczenie ma Piotr?</button>
+        <button type="button" class="chip">Dlaczego chce pracować w MKM Labs?</button>
+        <button type="button" class="chip">Jaki projekt zrobiłby u nas w 2 tygodnie?</button>
+        <button type="button" class="chip">Co było najtrudniejsze w ReplyMate?</button>
+        <button type="button" class="chip">Jakie są jego słabe strony w tej roli?</button>
+        <button type="button" class="chip">Jakie ma oczekiwania finansowe i dostępność?</button>
+      </div>
+
+      <form class="composer" id="composer" novalidate>
+        <label class="visually-hidden" for="question">Twoje pytanie</label>
+        <textarea id="question" name="question" rows="1" maxlength="2000" placeholder="Zapytaj o doświadczenie, projekty, warunki… (po polsku lub po angielsku)" required></textarea>
+        <button type="submit" class="button primary" id="send">Wyślij</button>
+      </form>
+      <p class="composer-meta"><span id="counter">0 / 2000</span><span>Enter wysyła, Shift+Enter dodaje nową linię</span></p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Dla agentów i programów: <a href="/openapi.yaml">REST (OpenAPI)</a> · MCP pod <code>/mcp</code> · <a href="/.well-known/agent-card.json">A2A (karta agenta)</a> · <a href="https://github.com/Doctore-code/piotr-fde-agent" rel="noopener noreferrer">kod i architektura</a></p>
+    <p>Agent opiera się wyłącznie na informacjach podanych przez Piotra. Kontakt: <a href="mailto:potajallo@gmail.com">potajallo@gmail.com</a></p>
+  </footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

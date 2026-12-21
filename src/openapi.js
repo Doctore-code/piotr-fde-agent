@@ -1,63 +1,70 @@
-// Served verbatim (no auth - it is documentation, not data) at GET /openapi.yaml.
+// Served as-is at GET /openapi.yaml. Public on purpose: it describes the
+// interface and contains no data and no secrets.
 export const OPENAPI_YAML = `openapi: 3.0.3
 info:
-  title: Piotr Potajallo - Agent Rekrutacyjny (FDE) API
-  description: >
-    REST API agenta rekrutacyjnego reprezentujacego Piotra Potajallo (kandydat na Forward
-    Deployed Engineer). Agent odpowiada wylacznie na podstawie jego CV, wbudowanego jako
-    jedyna baza wiedzy, i wprost przyznaje brak informacji poza tym zakresem.
-    Rownowazna funkcjonalnosc jest tez dostepna jako serwer MCP pod POST /mcp
-    (narzedzie "ask_about_piotr_cv", JSON-RPC 2.0) oraz jako serwer A2A pod POST /a2a
-    (metoda "message/send", agent card pod GET /.well-known/agent-card.json) -
-    wszystkie trzy protokoly uzywaja tego samego Authorization header i tej samej logiki.
-    POST /api/access wydaje klucz demo automatycznie, bez recznego kopiowania.
-  version: "1.0.0"
+  title: Agent rekrutacyjny Piotra Potajallo (Forward Deployed Engineer)
+  version: "2.0.0"
+  description: |
+    Agent odpowiada na pytania o Piotra Potajallo: doświadczenie, projekty, kompetencje,
+    ograniczenia, motywacja, oczekiwania finansowe, dostępność i tryb pracy. Wnioskuje z faktów
+    (np. szacuje czas realizacji), mówi wprost, czego nie wie, i nie zmyśla.
+
+    Trzy równoważne interfejsy, ten sam klucz i ta sama logika:
+    - REST: POST /api/chat (opisany tutaj),
+    - MCP: POST /mcp (JSON-RPC 2.0, narzędzia ask_about_piotr_cv i get_candidate_profile),
+    - A2A 0.3.0: POST /a2a (metoda message/send), karta agenta pod /.well-known/agent-card.json.
+
+    Dostęp jest wyłącznie z zaproszenia. Klucz dostępu z wiadomości e-mail podaje się w nagłówku
+    "Authorization: Bearer <klucz>". Żaden endpoint nie wydaje kluczy.
+
+    Limity (ochrona kosztu): 25 zapytań dziennie na klucz, 40 dziennie łącznie, 8 na minutę z jednego
+    adresu IP. Limity dzienne odnawiają się o północy UTC. API nie wysyła nagłówków CORS: jest
+    przeznaczone do wywołań serwer-serwer, a nie z cudzych stron w przeglądarce.
 servers:
   - url: https://piotr-fde-agent.potajallo.workers.dev
+security:
+  - bearerAuth: []
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      description: >
-        Klucz API przekazany jako "Authorization: Bearer <api_key>". Klucze demo i
-        administracyjny sa odrebnymi wartosciami - klucz demo nie dziala na /api/admin/stats.
+      description: Klucz dostępu z zaproszenia. Klucz administracyjny jest osobną wartością.
   schemas:
+    HistoryMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          maxLength: 2000
     ChatRequest:
       type: object
       required: [message]
       properties:
         message:
           type: string
+          minLength: 1
           maxLength: 2000
-          description: Pytanie o CV Piotra.
+          description: Pytanie o kandydata, po polsku lub po angielsku.
         history:
           type: array
-          description: Opcjonalna historia ostatnich tur rozmowy (maks. 6 wpisow brane pod uwage).
+          description: Opcjonalnie poprzednie tury rozmowy, od najstarszej. Uwzględniane jest ostatnie 6. Pozwala zadawać pytania nawiązujące.
           items:
-            type: object
-            required: [role, content]
-            properties:
-              role:
-                type: string
-                enum: [user, assistant]
-              content:
-                type: string
-                maxLength: 2000
-    ChatResponseData:
-      type: object
-      properties:
-        reply:
-          type: string
-        flagged:
-          type: boolean
-          description: true, jesli wiadomosc zostala rozpoznana jako prawdopodobna proba prompt injection.
-    ResponseMeta:
+            $ref: "#/components/schemas/HistoryMessage"
+    Usage:
       type: object
       properties:
         requests_used_today:
           type: integer
         daily_limit:
+          type: integer
+        key_requests_used_today:
+          type: integer
+        key_daily_limit:
           type: integer
     ChatResponse:
       type: object
@@ -66,10 +73,16 @@ components:
           type: boolean
           example: true
         data:
-          $ref: "#/components/schemas/ChatResponseData"
+          type: object
+          properties:
+            reply:
+              type: string
+            flagged:
+              type: boolean
+              description: true, gdy wiadomość rozpoznano jako próbę prompt injection i odrzucono.
         meta:
-          $ref: "#/components/schemas/ResponseMeta"
-    ErrorResponse:
+          $ref: "#/components/schemas/Usage"
+    Error:
       type: object
       properties:
         success:
@@ -77,192 +90,208 @@ components:
           example: false
         error:
           type: string
-    HealthResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-          example: true
-        data:
-          type: object
-          properties:
-            status:
-              type: string
-              example: ok
-    AdminStatsResponse:
-      type: object
-      properties:
-        success:
-          type: boolean
-          example: true
-        data:
-          type: object
-          properties:
-            requests_used_today:
-              type: integer
-            daily_limit:
-              type: integer
-            date_utc:
-              type: string
-              format: date
-            per_key_counts:
-              type: object
-              additionalProperties:
-                type: integer
-              description: Liczba zapytan dzisiaj per zahaszowany klucz API (SHA-256 klucza, nie klucz w jawnej postaci).
+          description: Opis błędu dla człowieka.
+        error_code:
+          type: string
+          description: Stały kod błędu dla programu.
+          enum: [unauthorized, access_expired, forbidden_origin, invalid_input, invalid_json, unsupported_media_type, payload_too_large, rate_limited, too_many_attempts, model_error, rate_limiter_unavailable, sessions_unavailable, method_not_allowed, not_found, gone, internal_error]
   responses:
     Unauthorized:
-      description: Brak lub nieprawidlowy klucz API.
+      description: Brak klucza, zły klucz albo dostęp wygasł.
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
-    TooManyRequests:
-      description: >
-        Przekroczony limit: globalny dzienny budzet, dzienny limit per-klucz, albo limit
-        zapytan na minutę z danego adresu IP (burst protection).
+            $ref: "#/components/schemas/Error"
+    RateLimited:
+      description: Przekroczony limit. Nagłówek Retry-After jest ustawiany dla limitu minutowego.
       content:
         application/json:
           schema:
-            $ref: "#/components/schemas/ErrorResponse"
-    ServerError:
-      description: Blad modelu AI lub uslugi limitowania zadan.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/ErrorResponse"
-security:
-  - bearerAuth: []
+            $ref: "#/components/schemas/Error"
 paths:
   /api/chat:
     post:
-      summary: Zadaj pytanie o CV Piotra.
-      security:
-        - bearerAuth: []
+      summary: Zadaj pytanie o kandydata
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/ChatRequest"
+            example:
+              message: Ile zajęłoby Piotrowi zbudowanie prostego CRM i co byłoby najtrudniejsze?
       responses:
         "200":
-          description: Odpowiedz agenta (w tym odpowiedzi odmawiajace wykonania prob prompt injection, oznaczone flagged=true).
+          description: Odpowiedź agenta.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChatResponse"
         "400":
-          description: Nieprawidlowe dane wejsciowe (np. brak pola message, za dluga wiadomosc, zly JSON).
+          description: Nieprawidłowe dane wejściowe.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/Error"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "413":
+          description: Treść żądania większa niż 32 KB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "415":
+          description: Brak nagłówka Content-Type application/json.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "429":
-          $ref: "#/components/responses/TooManyRequests"
+          $ref: "#/components/responses/RateLimited"
         "502":
-          $ref: "#/components/responses/ServerError"
+          description: Model AI chwilowo niedostępny.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "503":
-          $ref: "#/components/responses/ServerError"
-  /api/access:
-    post:
-      summary: >
-        Wydaje jeden z kluczy demo automatycznie (bez recznego kopiowania klucza przez
-        czlowieka). Bez wymaganej autoryzacji, ale limitowane per IP (5/godzine).
+          description: Usługa limitów niedostępna. Agent wtedy nie odpowiada, żeby nie ominąć limitu kosztu.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/profile:
+    get:
+      summary: Profil kandydata jako dane strukturalne (bez wywołania modelu, nie zużywa limitu)
       responses:
         "200":
-          description: Wydany klucz demo.
+          description: Profil w formacie JSON.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  success: { type: boolean, example: true }
+                  success:
+                    type: boolean
                   data:
                     type: object
-                    properties:
-                      api_key: { type: string }
-        "429":
-          $ref: "#/components/responses/TooManyRequests"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
   /api/health:
     get:
-      summary: Health check (wymaga autoryzacji tak jak kazdy inny endpoint).
-      security:
-        - bearerAuth: []
+      summary: Sprawdzenie, czy usługa działa i czy klucz jest poprawny
       responses:
         "200":
-          description: Usluga dziala.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/HealthResponse"
+          description: Usługa działa.
         "401":
           $ref: "#/components/responses/Unauthorized"
-    head:
-      summary: Health check bez body odpowiedzi.
-      security:
-        - bearerAuth: []
-      responses:
-        "200":
-          description: Usluga dziala.
-        "401":
-          description: Brak lub nieprawidlowy klucz API.
-  /api/admin/stats:
+  /api/session:
     get:
-      summary: Statystyki zuzycia dziennego budzetu (tylko klucz administracyjny, nie klucz demo).
-      security:
-        - bearerAuth: []
+      summary: Stan sesji przeglądarkowej (używane przez chat webowy)
+      security: []
       responses:
         "200":
-          description: Statystyki dla dzisiejszej daty UTC.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AdminStatsResponse"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "503":
-          $ref: "#/components/responses/ServerError"
-  /mcp:
+          description: Informacja, czy przeglądarka jest zalogowana, oraz zużycie limitu.
     post:
-      summary: >
-        Serwer MCP (Model Context Protocol) - JSON-RPC 2.0 przez HTTP, metody initialize,
-        tools/list, tools/call (narzedzie "ask_about_piotr_cv"). Ten sam Authorization header
-        i te same limity jak /api/chat.
-      security:
-        - bearerAuth: []
+      summary: Zamiana klucza dostępu na ciasteczko sesji (używane przez chat webowy)
+      description: Wymaga nagłówka Origin zgodnego z adresem usługi. Maksymalnie 10 prób na 10 minut z jednego adresu IP.
+      security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              description: Komunikat JSON-RPC 2.0 (jsonrpc, id, method, params).
+              required: [key]
+              properties:
+                key:
+                  type: string
       responses:
         "200":
-          description: Odpowiedz JSON-RPC 2.0 (result lub error).
+          description: Zalogowano. Ciasteczko __Host-session (HttpOnly, Secure, SameSite=Strict), ważne 12 godzin.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Żądanie z innej strony.
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    delete:
+      summary: Wylogowanie (usuwa ciasteczko sesji)
+      security: []
+      responses:
+        "200":
+          description: Wylogowano.
+  /api/admin/stats:
+    get:
+      summary: Zużycie limitów (tylko klucz administracyjny)
+      responses:
+        "200":
+          description: Liczniki dzienne.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /mcp:
+    post:
+      summary: Serwer MCP (JSON-RPC 2.0)
+      description: |
+        Metody: initialize, ping, tools/list, tools/call. Narzędzia: ask_about_piotr_cv (pytanie do agenta,
+        argumenty question i opcjonalnie history) oraz get_candidate_profile (dane strukturalne, bez limitu).
+        Odpowiedź to zwykły JSON, bez strumienia SSE. GET /mcp zwraca 405.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              jsonrpc: "2.0"
+              id: 1
+              method: tools/call
+              params:
+                name: ask_about_piotr_cv
+                arguments:
+                  question: Jakie doświadczenie ma Piotr?
+      responses:
+        "200":
+          description: Odpowiedź JSON-RPC.
+        "202":
+          description: Przyjęta notyfikacja (bez treści).
         "401":
           $ref: "#/components/responses/Unauthorized"
   /a2a:
     post:
-      summary: >
-        Serwer A2A (Agent2Agent) - JSON-RPC 2.0, metoda "message/send" (synchroniczna,
-        bez streamingu). Agent card: GET /.well-known/agent-card.json. Ten sam
-        Authorization header i te same limity jak /api/chat.
-      security:
-        - bearerAuth: []
+      summary: Serwer A2A 0.3.0 (JSON-RPC 2.0)
+      description: |
+        Metoda message/send. Zwraca Task w stanie completed z odpowiedzią w artifacts i status.message.
+        Aby zadać pytanie nawiązujące, wyślij contextId z poprzedniej odpowiedzi: agent pamięta ostatnie
+        tury tej rozmowy przez godzinę.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              description: Komunikat JSON-RPC 2.0 (jsonrpc, id, method, params.message.parts[].text).
+            example:
+              jsonrpc: "2.0"
+              id: 1
+              method: message/send
+              params:
+                message:
+                  role: user
+                  messageId: m-1
+                  parts:
+                    - kind: text
+                      text: Jakie projekty zbudował Piotr?
       responses:
         "200":
-          description: Odpowiedz JSON-RPC 2.0 - Task w stanie "completed" z artifactem tekstowym.
+          description: Odpowiedź JSON-RPC (Task albo błąd).
         "401":
           $ref: "#/components/responses/Unauthorized"
+  /.well-known/agent-card.json:
+    get:
+      summary: Karta agenta A2A (publiczna)
+      security: []
+      responses:
+        "200":
+          description: Karta agenta.
 `;

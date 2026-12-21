@@ -1,198 +1,240 @@
-import { CHAT_HTML } from "./chat_html.js";
+// Router. Every route is listed in ROUTES with the methods it accepts, so an
+// unknown path is a 404, a known path with the wrong method is a 405, and
+// nothing is reachable by accident.
+
 import { OPENAPI_YAML } from "./openapi.js";
-import { requireAuth, getBudgetStats, issueAccessKey } from "./auth.js";
-import { answerCvQuestion } from "./core.js";
+import { requireAuth, matchEvaluatorKey, evaluatorAccessExpired, isSameOrigin } from "./auth.js";
+import { sessionsConfigured, createSessionToken, sessionCookie, clearedSessionCookie, readSession } from "./session.js";
+import { getBudgetStats, registerLoginAttempt } from "./limiter_client.js";
+import { answerQuestion } from "./core.js";
+import { STRUCTURED_PROFILE } from "./profile.js";
 import { handleMcp } from "./mcp.js";
-import { handleA2a, AGENT_CARD } from "./a2a.js";
+import { handleA2a, buildAgentCard } from "./a2a.js";
+import { json, empty, fail, authFailure, clientIp, readJsonBody, pageHeaders, dataHeaders } from "./http.js";
 
 export { RateLimiter } from "./rate_limiter.js";
 
-function corsHeaders() {
-  return {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-  };
-}
+const MAX_KEY_LENGTH = 200;
 
-function securityHeaders() {
-  return {
-    "Content-Security-Policy":
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none';",
-    "X-Frame-Options": "DENY",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-  };
-}
-
-// Applied to every response, not just the HTML page: an API consumer can
-// read these just as easily as a browser, and there is no reason the JSON
-// endpoints should ship with weaker headers than the chat page.
-function apiSecurityHeaders() {
-  const { "Content-Security-Policy": _csp, ...rest } = securityHeaders();
-  return rest;
-}
-
-function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data, null, 2), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      ...corsHeaders(),
-      ...apiSecurityHeaders(),
-    },
-  });
-}
-
-const ERROR_STATUS_BY_CODE = {
+const STATUS_BY_ERROR_CODE = {
   invalid_input: 400,
-  rate_limiter_unavailable: 503,
   rate_limited: 429,
   model_error: 502,
+  rate_limiter_unavailable: 503,
 };
 
 async function handleChat(request, env) {
   const auth = await requireAuth(request, env);
-  if (!auth.ok) {
-    return jsonResponse({ success: false, error: auth.error }, 401);
-  }
+  if (!auth.ok) return authFailure(auth);
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ success: false, error: "Nieprawidłowy JSON w ciele żądania." }, 400);
-  }
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) return fail(parsed.status, parsed.errorCode, parsed.error);
 
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const result = await answerCvQuestion(env, {
-    token: auth.token,
-    ip,
-    message: body?.message,
-    history: body?.history,
+  const result = await answerQuestion(env, {
+    keyId: auth.keyId,
+    ip: clientIp(request),
+    message: parsed.body?.message,
+    history: parsed.body?.history,
   });
 
   if (!result.ok) {
-    const status = ERROR_STATUS_BY_CODE[result.errorCode] || 500;
-    return jsonResponse({ success: false, error: result.error }, status);
+    const headers = result.retryAfterSeconds ? { "Retry-After": String(result.retryAfterSeconds) } : {};
+    return fail(STATUS_BY_ERROR_CODE[result.errorCode] || 500, result.errorCode, result.error, { headers, meta: result.meta });
   }
-
-  return jsonResponse({
-    success: true,
-    data: { reply: result.reply, flagged: result.flagged },
-    meta: result.meta,
-  });
+  return json({ success: true, data: { reply: result.reply, flagged: result.flagged }, meta: result.meta });
 }
 
-async function handleAdminStats(request, env) {
-  const auth = await requireAuth(request, env, { adminOnly: true });
-  if (!auth.ok) {
-    return jsonResponse({ success: false, error: auth.error }, 401);
-  }
-  let stats;
-  try {
-    stats = await getBudgetStats(env);
-  } catch {
-    return jsonResponse({ success: false, error: "Usługa limitowania żądań jest tymczasowo niedostępna." }, 503);
-  }
-  return jsonResponse({
-    success: true,
-    data: {
-      requests_used_today: stats.globalCount,
-      daily_limit: stats.globalLimit,
-      date_utc: stats.date,
-      per_key_counts: stats.perKey,
-    },
-  });
-}
-
-async function handleAccess(request, env) {
-  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  let issued;
-  try {
-    issued = await issueAccessKey(env, ip);
-  } catch {
-    return jsonResponse({ success: false, error: "Usługa wydawania dostępu jest tymczasowo niedostępna." }, 503);
-  }
-  if (!issued.ok) {
-    return jsonResponse({ success: false, error: issued.error }, 429);
-  }
-  const response = jsonResponse({ success: true, data: { api_key: issued.apiKey } });
-  response.headers.set("Cache-Control", "no-store");
-  return response;
+async function handleProfile(request, env) {
+  const auth = await requireAuth(request, env);
+  if (!auth.ok) return authFailure(auth);
+  return json({ success: true, data: STRUCTURED_PROFILE });
 }
 
 async function handleHealth(request, env) {
   const auth = await requireAuth(request, env);
-  if (!auth.ok) {
-    return jsonResponse({ success: false, error: auth.error }, 401);
-  }
-  if (request.method === "HEAD") {
-    return new Response(null, { status: 200, headers: { ...corsHeaders(), ...apiSecurityHeaders() } });
-  }
-  return jsonResponse({ success: true, data: { status: "ok" } });
+  if (!auth.ok) return request.method === "HEAD" ? empty(auth.status) : authFailure(auth);
+  return request.method === "HEAD" ? empty(200) : json({ success: true, data: { status: "ok" } });
 }
+
+async function handleAdminStats(request, env) {
+  const auth = await requireAuth(request, env, { adminOnly: true });
+  if (!auth.ok) return authFailure(auth);
+  try {
+    const stats = await getBudgetStats(env);
+    return json({
+      success: true,
+      data: {
+        date_utc: stats.date,
+        requests_used_today: stats.globalCount,
+        daily_limit: stats.globalLimit,
+        per_key_daily_limit: stats.keyLimit,
+        per_key_counts: stats.perKey,
+      },
+    });
+  } catch {
+    return fail(503, "rate_limiter_unavailable", "Usługa limitowania żądań jest chwilowo niedostępna.");
+  }
+}
+
+// Exchanges an access key for a browser session cookie. This is the only
+// place the web chat ever sends the key.
+async function handleLogin(request, env) {
+  if (!sessionsConfigured(env)) {
+    return fail(503, "sessions_unavailable", "Logowanie w przeglądarce jest chwilowo niedostępne.");
+  }
+  if (!isSameOrigin(request)) {
+    return fail(403, "forbidden_origin", "Żądanie z innej strony zostało odrzucone.");
+  }
+
+  // Every attempt counts, successful or not, before the key is looked at.
+  let attempt;
+  try {
+    attempt = await registerLoginAttempt(env, clientIp(request));
+  } catch {
+    return fail(503, "rate_limiter_unavailable", "Usługa limitowania żądań jest chwilowo niedostępna.");
+  }
+  if (!attempt.allowed) {
+    return fail(429, "too_many_attempts", "Za dużo prób logowania z tego adresu. Spróbuj ponownie później.", {
+      headers: { "Retry-After": String(attempt.retryAfterSeconds) },
+    });
+  }
+
+  const parsed = await readJsonBody(request);
+  if (!parsed.ok) return fail(parsed.status, parsed.errorCode, parsed.error);
+  const key = typeof parsed.body?.key === "string" ? parsed.body.key.trim() : "";
+  if (!key || key.length > MAX_KEY_LENGTH) {
+    return fail(400, "invalid_input", "Pole 'key' jest wymagane.");
+  }
+
+  // Only evaluator keys can open a browser session. The admin key cannot:
+  // it has no business being typed into a web page.
+  const keyId = await matchEvaluatorKey(env, key);
+  if (!keyId) return fail(401, "unauthorized", "Nieprawidłowy kod dostępu.");
+  if (evaluatorAccessExpired(env)) {
+    return fail(401, "access_expired", "Okres dostępu dla oceniających wygasł. Napisz do Piotra: potajallo@gmail.com.");
+  }
+
+  const { token, expiresAt } = await createSessionToken(env, keyId);
+  return json(
+    { success: true, data: { authenticated: true, expires_at: new Date(expiresAt).toISOString() } },
+    200,
+    { "Set-Cookie": sessionCookie(token) }
+  );
+}
+
+async function handleSessionStatus(request, env) {
+  const session = await readSession(request, env);
+  if (!session || evaluatorAccessExpired(env)) {
+    return json({ success: true, data: { authenticated: false } });
+  }
+  let usage = null;
+  try {
+    const stats = await getBudgetStats(env);
+    usage = {
+      key_requests_used_today: stats.perKey[session.keyId] || 0,
+      key_daily_limit: stats.keyLimit,
+      requests_used_today: stats.globalCount,
+      daily_limit: stats.globalLimit,
+    };
+  } catch {
+    usage = null;
+  }
+  return json({ success: true, data: { authenticated: true, expires_at: new Date(session.expiresAt).toISOString(), usage } });
+}
+
+function handleLogout(request) {
+  if (!isSameOrigin(request)) {
+    return fail(403, "forbidden_origin", "Żądanie z innej strony zostało odrzucone.");
+  }
+  return json({ success: true, data: { authenticated: false } }, 200, { "Set-Cookie": clearedSessionCookie() });
+}
+
+function handleSession(request, env) {
+  if (request.method === "POST") return handleLogin(request, env);
+  if (request.method === "DELETE") return handleLogout(request);
+  return handleSessionStatus(request, env);
+}
+
+// The UI is a set of real static files (public/), served through the ASSETS
+// binding so this Worker can attach the security headers itself.
+const STATIC_FILES = new Set(["/", "/app.js", "/app.css", "/favicon.svg", "/robots.txt"]);
+
+async function handleStatic(request, env) {
+  const asset = await env.ASSETS.fetch(request);
+  if (asset.status === 404) return fail(404, "not_found", "Not found");
+  const headers = new Headers(asset.headers);
+  for (const [name, value] of Object.entries(pageHeaders())) headers.set(name, value);
+  headers.set("Cache-Control", "no-cache");
+  headers.delete("Access-Control-Allow-Origin");
+  return new Response(asset.body, { status: asset.status, headers });
+}
+
+function handleOpenApi() {
+  return new Response(OPENAPI_YAML, { headers: { "Content-Type": "application/yaml; charset=utf-8", ...dataHeaders() } });
+}
+
+function handleAgentCard(request) {
+  return json(buildAgentCard(new URL(request.url).origin));
+}
+
+// RFC 9116: where to report a security problem.
+function handleSecurityTxt(request, env) {
+  const configured = Date.parse(env.ACCESS_EXPIRES_AT || "");
+  const expires = new Date(Number.isNaN(configured) ? "2027-03-31T23:59:59Z" : configured).toISOString();
+  const body = [
+    `Contact: mailto:${STRUCTURED_PROFILE.contact_email}`,
+    `Expires: ${expires}`,
+    "Preferred-Languages: pl, en",
+    `Canonical: ${new URL(request.url).origin}/.well-known/security.txt`,
+    "",
+  ].join("\n");
+  return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8", ...dataHeaders() } });
+}
+
+function handleRemovedAccess() {
+  return fail(410, "gone", "Ten endpoint został usunięty. Dostęp jest wyłącznie z zaproszenia: klucz z wiadomości e-mail w nagłówku Authorization: Bearer.");
+}
+
+const ROUTES = {
+  "/api/chat": { POST: handleChat },
+  "/api/profile": { GET: handleProfile },
+  "/api/session": { GET: handleSession, POST: handleSession, DELETE: handleSession },
+  "/api/health": { GET: handleHealth, HEAD: handleHealth },
+  "/api/admin/stats": { GET: handleAdminStats },
+  "/api/access": { POST: handleRemovedAccess, GET: handleRemovedAccess },
+  "/mcp": { POST: handleMcp },
+  "/a2a": { POST: handleA2a },
+  "/openapi.yaml": { GET: handleOpenApi },
+  "/.well-known/agent-card.json": { GET: handleAgentCard },
+  "/.well-known/agent.json": { GET: handleAgentCard },
+  "/.well-known/security.txt": { GET: handleSecurityTxt },
+};
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
+    const { pathname } = new URL(request.url);
+    try {
+      const route = ROUTES[pathname];
+      if (route) {
+        const handler = route[request.method];
+        if (handler) return await handler(request, env);
+        const allow = Object.keys(route).join(", ");
+        // OPTIONS is answered without any Access-Control-* header, so a
+        // cross-origin preflight fails in the browser. That is intended.
+        if (request.method === "OPTIONS") return empty(204, { Allow: `${allow}, OPTIONS` });
+        return fail(405, "method_not_allowed", `Metoda ${request.method} nie jest obsługiwana dla ${pathname}.`, { headers: { Allow: allow } });
+      }
 
-    if (request.method === "OPTIONS") {
-      return new Response(null, { headers: { ...corsHeaders(), ...apiSecurityHeaders() } });
+      if (STATIC_FILES.has(pathname)) {
+        if (request.method === "GET" || request.method === "HEAD") return await handleStatic(request, env);
+        return fail(405, "method_not_allowed", `Metoda ${request.method} nie jest obsługiwana dla ${pathname}.`, { headers: { Allow: "GET, HEAD" } });
+      }
+
+      return fail(404, "not_found", "Not found");
+    } catch (error) {
+      // Details go to Workers Logs only; the caller gets a generic message.
+      console.log(`UNHANDLED ${request.method} ${pathname} ${error?.message || "unknown"}`);
+      return fail(500, "internal_error", "Wewnętrzny błąd serwera.");
     }
-
-    if (url.pathname === "/" && request.method === "GET") {
-      return new Response(CHAT_HTML, {
-        headers: { "Content-Type": "text/html; charset=utf-8", ...securityHeaders() },
-      });
-    }
-
-    // Documentation only - intentionally unauthenticated (no secrets, no data).
-    if (url.pathname === "/openapi.yaml" && request.method === "GET") {
-      return new Response(OPENAPI_YAML, {
-        headers: {
-          "Content-Type": "application/yaml; charset=utf-8",
-          ...corsHeaders(),
-          ...apiSecurityHeaders(),
-        },
-      });
-    }
-
-    if (url.pathname === "/api/chat" && request.method === "POST") {
-      return handleChat(request, env);
-    }
-
-    // No auth required by design: this only ever hands out one of the
-    // existing DEMO_API_KEY_* values (not a privilege escalation - a demo
-    // key is exactly as powerful whether a human pastes it or this endpoint
-    // fetches it), so a visitor never needs to copy-paste a secret. It is
-    // itself IP-rate-limited inside issueAccessKey() to stop abuse.
-    if (url.pathname === "/api/access" && request.method === "POST") {
-      return handleAccess(request, env);
-    }
-
-    if ((url.pathname === "/.well-known/agent-card.json" || url.pathname === "/.well-known/agent.json") && request.method === "GET") {
-      return jsonResponse(AGENT_CARD);
-    }
-
-    if (url.pathname === "/a2a" && request.method === "POST") {
-      return handleA2a(request, env, { ...corsHeaders(), ...apiSecurityHeaders() });
-    }
-
-    if (url.pathname === "/api/health" && (request.method === "GET" || request.method === "HEAD")) {
-      return handleHealth(request, env);
-    }
-
-    if (url.pathname === "/api/admin/stats" && request.method === "GET") {
-      return handleAdminStats(request, env);
-    }
-
-    if (url.pathname === "/mcp" && request.method === "POST") {
-      return handleMcp(request, env, { ...corsHeaders(), ...apiSecurityHeaders() });
-    }
-
-    return jsonResponse({ success: false, error: "Not found" }, 404);
   },
 };

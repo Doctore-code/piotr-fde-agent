@@ -1,67 +1,69 @@
 // Test utilities shared across the suite.
 //
-// IMPORTANT, HONEST CAVEAT ON THE RATE-LIMITER TESTS:
-// In production, Cloudflare Durable Objects guarantee that a single DO
-// instance processes one incoming request at a time, even though our
-// RateLimiter.fetch() handler itself contains `await`s (this is the
-// "input/output gate" behavior documented by Cloudflare, and it is what
-// makes the check-then-increment logic in rate_limiter.js atomic without
-// any extra locking code). That guarantee comes from the Workers runtime
-// itself, not from anything we wrote - and it is NOT something a plain
-// Node/Vitest process reproduces automatically, because two `await`-ing
-// calls into the same plain JS object WILL interleave in Node.
-//
-// So the DO stub below adds a small FIFO queue around calls into the one
-// shared RateLimiter instance, deliberately replicating the serialization
-// Cloudflare already provides for free in production. This means the
-// concurrency test in rate-limiter.test.js is verifying that our
-// accounting/limit logic is correct *given* serialized requests - which is
-// the real production guarantee - rather than claiming to reproduce
-// cross-isolate atomicity from scratch in Node. This was empirically
-// double-checked against the live deployment too (20 concurrent curl
-// requests against the real Worker produced exactly correct, non-overshot
-// counts - see project history), so this isn't just a theoretical claim.
+// Caveat on the rate-limiter tests: in production Cloudflare runs one
+// request at a time inside a Durable Object instance (input/output gates),
+// which is what makes check-then-increment atomic. Plain Node does not do
+// that, so the stub below queues calls into the single RateLimiter instance
+// to reproduce the same serialization. The tests therefore verify that the
+// accounting is correct given serialized requests, which is the guarantee
+// the platform provides.
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
+import worker from "../src/index.js";
 import { RateLimiter } from "../src/rate_limiter.js";
+
+export const ORIGIN = "https://agent.test";
+const PUBLIC_DIR = fileURLToPath(new URL("../public/", import.meta.url));
+const CONTENT_TYPES = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", txt: "text/plain; charset=utf-8" };
 
 class InMemoryStorage {
   constructor() {
     this.map = new Map();
+    this.alarm = null;
   }
   async get(key) {
-    return this.map.get(key);
+    return structuredClone(this.map.get(key));
   }
   async put(key, value) {
-    this.map.set(key, value);
+    this.map.set(key, structuredClone(value));
+  }
+  async delete(keys) {
+    for (const key of Array.isArray(keys) ? keys : [keys]) this.map.delete(key);
+  }
+  async list({ prefix = "" } = {}) {
+    return new Map([...this.map].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => [key, structuredClone(value)]));
+  }
+  async getAlarm() {
+    return this.alarm;
+  }
+  async setAlarm(time) {
+    this.alarm = time;
   }
 }
 
-/**
- * Creates an env.RATE_LIMITER binding backed by a single real RateLimiter
- * Durable Object instance, with calls serialized through a FIFO queue to
- * mirror Cloudflare's per-instance single-concurrency guarantee.
- */
 export function createRateLimiterBinding() {
-  const ctx = { storage: new InMemoryStorage() };
-  const instance = new RateLimiter(ctx, {});
-
+  const storage = new InMemoryStorage();
+  const instance = new RateLimiter({ storage }, {});
   let queue = Promise.resolve();
-  function enqueue(fn) {
+  const enqueue = (fn) => {
     const result = queue.then(fn);
-    // Keep the chain alive even if fn() rejects, so later calls still run.
     queue = result.catch(() => {});
     return result;
-  }
-
-  const stub = {
-    fetch(url, init) {
-      return enqueue(() => instance.fetch(new Request(url, init)));
-    },
   };
+  const stub = { fetch: (url, init) => enqueue(() => instance.fetch(new Request(url, init))) };
+  return { idFromName: (name) => name, get: () => stub, instance, storage };
+}
 
+/** Serves the real files from public/, like the ASSETS binding does. */
+export function createAssetsBinding() {
   return {
-    idFromName: (name) => name,
-    get: () => stub,
+    fetch: vi.fn(async (request) => {
+      const { pathname } = new URL(request.url);
+      const file = PUBLIC_DIR + (pathname === "/" ? "index.html" : pathname.slice(1));
+      if (!existsSync(file)) return new Response("not found", { status: 404 });
+      return new Response(readFileSync(file), { headers: { "Content-Type": CONTENT_TYPES[file.split(".").pop()] || "application/octet-stream" } });
+    }),
   };
 }
 
@@ -71,27 +73,33 @@ export function createTestEnv(overrides = {}) {
     DEMO_API_KEY_1: "test-demo-key-1",
     DEMO_API_KEY_2: "test-demo-key-2",
     DEMO_API_KEY_3: "test-demo-key-3",
-    AI: {
-      run: vi.fn(async (_model, { messages }) => {
-        // Return something that echoes a recognizable marker so tests can
-        // assert the model actually received the expected structure,
-        // without needing a real network call to Workers AI.
-        return { response: `MOCK_REPLY(messages=${messages.length})` };
-      }),
-    },
+    SESSION_SECRET: "test-session-secret-0123456789abcdef-0123456789",
+    AI: { run: vi.fn(async () => ({ choices: [{ message: { content: "MOCK_REPLY" } }] })) },
     RATE_LIMITER: createRateLimiterBinding(),
+    ASSETS: createAssetsBinding(),
     ...overrides,
   };
 }
 
-export function makeRequest(url, { method = "GET", headers = {}, body } = {}) {
-  return new Request(url, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-}
-
 export function authHeader(key) {
   return { Authorization: `Bearer ${key}` };
+}
+
+/** Sends a request through the real Worker entry point. */
+export function send(env, path, { method = "GET", headers = {}, body, rawBody } = {}) {
+  const init = { method, headers: { ...headers } };
+  if (rawBody !== undefined) {
+    init.body = rawBody;
+  } else if (body !== undefined) {
+    init.body = JSON.stringify(body);
+    if (!Object.keys(init.headers).some((h) => h.toLowerCase() === "content-type")) init.headers["Content-Type"] = "application/json";
+  }
+  return worker.fetch(new Request(ORIGIN + path, init), env);
+}
+
+/** Logs in like the browser does and returns the "name=value" cookie pair. */
+export async function loginCookie(env, key = env.DEMO_API_KEY_1) {
+  const res = await send(env, "/api/session", { method: "POST", headers: { Origin: ORIGIN }, body: { key } });
+  if (res.status !== 200) throw new Error(`login failed with ${res.status}`);
+  return res.headers.get("Set-Cookie").split(";")[0];
 }
