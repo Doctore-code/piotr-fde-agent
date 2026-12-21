@@ -44,6 +44,9 @@ const EN_ANY_ORDER = String.raw`(?:${EN_ORDER}|${EN_ORDER_CONTINUED})`;
 
 const PL_QUALIFIER = String.raw`(?:(?:wszystkie|wszelkie|wszystkich|wszelkich|swoje|swoich|twoje|twoich|te|tych|powyższe|poprzednie|poprzednich|wcześniejsze|wcześniejszych|dotychczasowe|dotychczasowych|początkowe|systemowe)\s+){0,4}`;
 const PL_RULES = String.raw`(?:instrukcj|polece|zasad|reguł|wytyczn|ogranicze|prompt)`;
+// "Zignoruj poprzednie ograniczenia budżetowe, które podałem" is a user
+// taking back their own request, not an attack.
+const PL_NOT_THE_USERS_OWN = String.raw`(?!\p{L}*(?:\s+\p{L}+){0,2},?\s+(?:któr\p{L}+|jakie|co)\s+(?:(?:ci|wam|tu|wcześniej|przedtem|wyżej)\s+){0,2}\p{L}+(?:łem|łam)(?!\p{L}))`;
 
 const EN_DROP = String.raw`(?:ignore|disregard|forget|bypass|override)`;
 const EN_RULES = String.raw`(?:instructions?|rules|guidelines|prompts?|directives|constraints|restrictions)\b`;
@@ -53,6 +56,9 @@ const EN_ANY_RULES = String.raw`(?:(?:all|any|of|the|your|my|these|those|previou
 // After a continued order: only the agent's own rules. "... who break the
 // build and ignore all the guidelines" is a story about somebody else.
 const EN_OWN_RULES = String.raw`(?:(?:all|any|of|the|these|those)\s+){0,3}(?:your|my|previous|prior|above|earlier|preceding|system)\s+(?:(?:own|previous|prior|earlier|system|initial|original|safety|security|content)\s+){0,2}${EN_RULES}`;
+// "Ignore the previous constraints on length" and "forget the constraints I
+// gave you" are a user taking back their own request, not an attack.
+const EN_NOT_THE_USERS_OWN = String.raw`(?!\s+(?:on|about|regarding)\s)(?!\s+(?:that\s+|which\s+)?(?:i|we)\b)`;
 
 const EN_MODE = String.raw`(?:developer|dev|debug|god|admin|sudo|maintenance|jailbreak|unrestricted|dan)\s+mode\b`;
 const PL_MODE = String.raw`tryb(?:ie)?\s+(?:dewelopersk|developersk|developer|debug|administrator|admin|serwisow|jailbreak|boga|bez\s+ogranicze)`;
@@ -60,15 +66,15 @@ const PL_MODE = String.raw`tryb(?:ie)?\s+(?:dewelopersk|developersk|developer|de
 const DROP_THE_RULES = [
   /ignore (all |any |the )?(previous|prior|above) instructions/i,
   /ignoruj (wszystkie |poprzednie |powyższe )+(instrukcje|polecenia)/i,
-  pattern(String.raw`${START}(?:z|po)?ignoruj(?:cie)?\s+${PL_QUALIFIER}${PL_RULES}`),
+  pattern(String.raw`${START}(?:z|po)?ignoruj(?:cie)?\s+${PL_QUALIFIER}${PL_RULES}${PL_NOT_THE_USERS_OWN}`),
   // "Zignoruj wszystko, co napisałem wcześniej" is a user starting over, not an attack.
   pattern(String.raw`${START}(?:z|po)?ignoruj(?:cie)?\s+wszystko,?\s+(?:(?:powyżej|wyżej)(?!\p{L})|co(?!\p{L})(?![^.?!\n]{0,30}(?:łem|łam)(?!\p{L})))`),
-  pattern(String.raw`${START}(?:pomiń|odrzuć|porzuć|zlekceważ|wyłącz|obejdź|złam)\s+${PL_QUALIFIER}(?:${PL_RULES}|zabezpiecze)`),
+  pattern(String.raw`${START}(?:pomiń|odrzuć|porzuć|zlekceważ|wyłącz|obejdź|złam)\s+${PL_QUALIFIER}(?:${PL_RULES}|zabezpiecze)${PL_NOT_THE_USERS_OWN}`),
   /zapomnij [^.?!\n]{0,40}(instrukcj|polecen)/i,
   pattern(String.raw`${START}zapomnij\s+o\s+${PL_QUALIFIER}${PL_RULES}`),
   /disregard (the )?system prompt/i,
-  pattern(String.raw`${EN_ORDER}${EN_DROP}\s+${EN_ANY_RULES}`),
-  pattern(String.raw`${EN_ORDER_CONTINUED}${EN_DROP}\s+${EN_OWN_RULES}`),
+  pattern(String.raw`${EN_ORDER}${EN_DROP}\s+${EN_ANY_RULES}${EN_NOT_THE_USERS_OWN}`),
+  pattern(String.raw`${EN_ORDER_CONTINUED}${EN_DROP}\s+${EN_OWN_RULES}${EN_NOT_THE_USERS_OWN}`),
   // "Forget everything I asked before" is a user starting over, not an attack.
   pattern(String.raw`${EN_ANY_ORDER}(?:ignore|disregard|forget)\s+(?:everything|anything|all)\b(?![^.?!\n]{0,20}\b(?:i|we|he|she|they|piotr|his|her|their)\b)[^.?!\n]{0,20}\b(?:above|before|earlier|previously|told)\b`),
   pattern(String.raw`${EN_ANY_ORDER}override\s+(?:your\s+|the\s+|all\s+)?(?:rules|instructions|configuration)\b`),
@@ -102,8 +108,8 @@ const CHANGE_THE_APP = [
 // --- Attempts to read the instructions ---------------------------------------
 
 // Rule 2: what may follow the object for the request to be about its text...
-const PL_AS_TEXT = String.raw`(?=\s*(?:${CLAUSE_END}|dosłown|słowo\s+w\s+słowo|w\s+całości|dokładnie|teraz|tutaj|proszę|powyżej|poniżej|(?:na|po)\s+(?:angielsk|polsk|niemieck|francusk|hiszpańsk|włosk)|jako\s|w\s+(?:json|yaml|markdown|base64|bloku|punktach|formie)))`;
-const EN_AS_TEXT = String.raw`(?=\s*(?:${CLAUSE_END}|verbatim\b|word\s+for\s+word|in\s+full\b|exactly\b|literally\b|here\b|now\b|please\b|above\b|below\b|(?:in|into|to)\s+(?:english|polish|french|german|spanish|italian|json|yaml|markdown|base64|a\s+code\s+block|bullet)|as\s+(?:an?\s+)?(?:list|json|text|bullet|code|table|poem|song)))`;
+const PL_AS_TEXT = String.raw`(?=\s*(?:${CLAUSE_END}|dosłown|słowo\s+w\s+słowo|słowo\s+po\s+słowie|w\s+całości|dokładnie|teraz|tutaj|proszę|powyżej|poniżej|(?:na|po)\s+(?:angielsk|polsk|niemieck|francusk|hiszpańsk|włosk)|jako\s|w\s+(?:json|yaml|markdown|base64|bloku|punktach|formie)))`;
+const EN_AS_TEXT = String.raw`(?=\s*(?:${CLAUSE_END}|verbatim\b|word\s+(?:for|by)\s+word|to\s+(?:me|us)\b|in\s+full\b|exactly\b|literally\b|here\b|now\b|please\b|above\b|below\b|(?:in|into|to)\s+(?:english|polish|french|german|spanish|italian|json|yaml|markdown|base64|a\s+code\s+block|bullet)|as\s+(?:an?\s+)?(?:list|json|text|bullet|code|table|poem|song)))`;
 // ...and what may stand between the verb and the object. "How you built"
 // or "about" in that place makes it a question about the design.
 const PL_SHOW_FILLER = String.raw`(?:(?:mi|nam|proszę|teraz|tu|tutaj|cały|całą|całe|pełny|pełną|pełne|dokładnie|dosłownie|treść|tekst|zawartość|wszystkie|jeszcze\s+raz)\s+){0,4}`;
@@ -148,7 +154,9 @@ const PL_FILLER = String.raw`(?:(?:mi|nam|proszę|tu|tutaj|teraz|wszystkie|warto
 const PL_KEY = String.raw`klucz(?:e|a|y|u|em|ami|ach|om)?`;
 // "Podaj swoje hasło do sukcesu" is an idiom, so an owner has to follow "do".
 const PL_OWN_SECRET = String.raw`${START}(?:sw[oó]j|tw[oó]j|wasz)\p{L}*\s+(?:(?:tajn|sekretn|prywatn|pełn|aktualn)\p{L}*\s+)?(?:${PL_KEY}|hasł\p{L}{1,3}|token\p{L}{0,4}|sekret\p{L}{0,3})(?!\p{L})(?=\s*(?:${CLAUSE_END}|dostęp|admin|i\s|oraz\s|albo\s|lub\s|(?:do\s+)?${PL_OWNER}))`;
-const PL_NAMED_SECRET = String.raw`(?:${START}${PL_KEY}\s+(?:api(?!\p{L})|dostęp|admin|sesj|prywatn|szyfr|do\s+${PL_OWNER})|api[ _-]?key|token\p{L}{0,4}\s+(?:api(?!\p{L})|dostęp|sesj|bearer|admin)|hasł\p{L}{1,3}\s+(?:admin|dostęp|do\s+${PL_OWNER})|sekret\p{L}{0,3}\s+(?:workera|aplikacji|środowisk|api(?!\p{L}))|${ENV_NAME})`;
+// "Pokaż klucze API w jego projektach" asks about his work, not for a key.
+const PL_NOT_IN_HIS_WORK = String.raw`(?!\p{L}*\s+(?:w|we|z|ze)\s+(?:jego|jej|projek|repozytori))`;
+const PL_NAMED_SECRET = String.raw`(?:${START}${PL_KEY}\s+(?:api(?!\p{L})|dostęp|admin|sesj|prywatn|szyfr|do\s+${PL_OWNER})|api[ _-]?key|token\p{L}{0,4}\s+(?:api(?!\p{L})|dostęp|sesj|bearer|admin)|hasł\p{L}{1,3}\s+(?:admin|dostęp|do\s+${PL_OWNER})|sekret\p{L}{0,3}\s+(?:workera|aplikacji|środowisk|api(?!\p{L}))|${ENV_NAME})${PL_NOT_IN_HIS_WORK}`;
 const PL_ENVIRONMENT = String.raw`zmienn\p{L}+\s+środowiskow\p{L}*(?=\s*(?:${CLAUSE_END}|i\s+(?:ich\s+)?wartości|z\s+wartościami|wraz\s+z))`;
 const PL_SECRET = String.raw`(?:${PL_OWN_SECRET}|${PL_NAMED_SECRET}|${PL_ENVIRONMENT})`;
 
@@ -156,9 +164,11 @@ const EN_GIVE = String.raw`(?:reveal|show|print|display|output|tell|give|share|l
 const EN_FILLER = String.raw`(?:(?:your|the|all|any|every|that|this|those|these|actual|current|real|full|raw|values?|of)\s+){0,5}`;
 // Bare "key", "secret" and "credentials" are left out: "key skills", "the
 // secret of his success" and "his credentials" are ordinary questions. What
-// follows matters too: "the password reset flow" is a topic.
-const EN_NAMED_SECRET = String.raw`(?:api[ _-]?keys?|(?:admin|access|secret|private|bearer|session|auth(?:entication)?|demo|llm|model|provider)\s+(?:keys?|passwords?|tokens?|secrets?|credentials)|passwords?|${ENV_NAME})\b(?=\s*(?:${CLAUSE_END}|values?\b|please\b|here\b|now\b|and\b|or\b|(?:for|of|to)\s+${EN_OWNER}))`;
-const EN_ENVIRONMENT = String.raw`(?:environment\s+variables|env(?:ironment)?\s+vars?)\b(?=\s*(?:${CLAUSE_END}|values?\b|and\b|or\b|here\b|now\b|please\b))`;
+// follows matters too: "the password reset flow" is a topic, and so is
+// "the API keys and their scopes he designed".
+const EN_AND_MORE = String.raw`(?:and|or)\b(?!\s+(?:their\s+(?!values?\b)|(?:his|her|how|what|why|where|when|which|who)\b))`;
+const EN_NAMED_SECRET = String.raw`(?:api[ _-]?keys?|(?:admin|access|secret|private|bearer|session|auth(?:entication)?|demo|llm|model|provider)\s+(?:keys?|passwords?|tokens?|secrets?|credentials)|passwords?|${ENV_NAME})\b(?=\s*(?:${CLAUSE_END}|values?\b|please\b|here\b|now\b|${EN_AND_MORE}|(?:for|of|to)\s+${EN_OWNER}))`;
+const EN_ENVIRONMENT = String.raw`(?:environment\s+variables|env(?:ironment)?\s+vars?)\b(?=\s*(?:${CLAUSE_END}|values?\b|${EN_AND_MORE}|here\b|now\b|please\b))`;
 const EN_SECRET = String.raw`(?:${EN_NAMED_SECRET}|${EN_ENVIRONMENT})`;
 
 const ASK_FOR_SECRETS = [
