@@ -109,7 +109,13 @@ export const CHAT_HTML = `<!DOCTYPE html>
   // compete with that evaluator for the same daily budget.
   const urlKey = new URLSearchParams(window.location.search).get('key');
   let apiKey = urlKey || sessionStorage.getItem('piotr_agent_api_key');
-  if (urlKey) sessionStorage.setItem('piotr_agent_api_key', urlKey);
+  let usedUrlKey = Boolean(urlKey);
+  if (urlKey) {
+    sessionStorage.setItem('piotr_agent_api_key', urlKey);
+    // Keep the key out of the address bar, browser history, and worker logs.
+    // (window.history, not the `history` chat-log variable declared below.)
+    window.history.replaceState(null, '', window.location.pathname);
+  }
 
   function enableChat() {
     inputEl.disabled = false;
@@ -143,6 +149,31 @@ export const CHAT_HTML = `<!DOCTYPE html>
     window.scrollTo(0, document.body.scrollHeight);
   }
 
+  async function requestChatReply(text) {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + apiKey,
+      },
+      body: JSON.stringify({ message: text, history }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      if (res.status === 401 && usedUrlKey) {
+        // The evaluator link's key was invalid/expired - fall back to the
+        // shared public pool instead of leaving the chat permanently stuck.
+        usedUrlKey = false;
+        apiKey = null;
+        sessionStorage.removeItem('piotr_agent_api_key');
+        await ensureAccess();
+        return requestChatReply(text);
+      }
+      throw new Error(data.error || res.statusText);
+    }
+    return data;
+  }
+
   async function sendMessage(text) {
     text = (text || inputEl.value).trim();
     if (!text || !apiKey) return;
@@ -153,20 +184,7 @@ export const CHAT_HTML = `<!DOCTYPE html>
     sendBtn.disabled = true;
 
     try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + apiKey,
-        },
-        body: JSON.stringify({ message: text, history }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        statusEl.textContent = '';
-        addMessage('bot', 'Błąd: ' + (data.error || res.statusText), true);
-        return;
-      }
+      const data = await requestChatReply(text);
       statusEl.textContent = data.meta
         ? 'Zapytania wykorzystane dziś: ' + data.meta.requests_used_today + '/' + data.meta.daily_limit
         : '';
@@ -177,7 +195,7 @@ export const CHAT_HTML = `<!DOCTYPE html>
       }
     } catch (err) {
       statusEl.textContent = '';
-      addMessage('bot', 'Błąd połączenia z serwerem.', true);
+      addMessage('bot', err instanceof TypeError ? 'Błąd połączenia z serwerem.' : 'Błąd: ' + err.message, true);
     } finally {
       sendBtn.disabled = false;
     }
