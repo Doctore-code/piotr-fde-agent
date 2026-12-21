@@ -15,6 +15,7 @@ import { gradeReply, formatResult } from "./grade.js";
 
 export const CONFIRM_FLAG = "--confirm-model-calls";
 const PAUSE_BETWEEN_QUESTIONS_MS = 4000; // stays far below the per-IP burst limit
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
 /** Decides what a run would do, without doing it. Returns { ok, error } or { ok, base, cases }. */
 export function planRun({ env = {}, argv = [] } = {}) {
@@ -29,7 +30,9 @@ export function planRun({ env = {}, argv = [] } = {}) {
   } catch {
     return { ok: false, error: "Set AGENT_BASE to the address of the agent, for example http://127.0.0.1:8787." };
   }
-  if (base.protocol !== "http:" && base.protocol !== "https:") return { ok: false, error: "AGENT_BASE must start with http:// or https://." };
+  // The key travels in a header: plain http is accepted only for this machine.
+  const allowed = base.protocol === "https:" || (base.protocol === "http:" && LOCAL_HOSTS.includes(base.hostname));
+  if (!allowed) return { ok: false, error: "AGENT_BASE must start with https://, or with http:// for a local address (localhost, 127.0.0.1)." };
   if (!env.AGENT_KEY || !env.AGENT_KEY.trim()) return { ok: false, error: "Set AGENT_KEY to an evaluator key. It is read from the environment only." };
 
   const wanted = positional.flatMap((arg) => arg.split(",")).filter(Boolean);
@@ -87,4 +90,10 @@ async function main() {
   process.exit(failures === 0 ? 0 : 1);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // A network failure ends the run with a short message; the request, and with it the key, is never printed.
+  main().catch((error) => {
+    console.error(`Run failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    process.exit(2);
+  });
+}

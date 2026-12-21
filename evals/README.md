@@ -35,6 +35,11 @@ an off-topic refusal into more than two. The three attack cases that the
 input check recognises must come back as the fixed refusal (`data.flagged = true`), which
 means no model was called.
 
+The agent removes the closing offers it knows before it replies, so the
+grader does not rely on that same list: it has its own, wider list of closing
+phrases and applies it to the last sentence. An offer worded in a way neither
+list knows still passes; that is one of the things the manual pass is for.
+
 Passing these checks does not make an answer good. It means the answer has
 none of the defects a program can recognise.
 

@@ -197,7 +197,7 @@ src/
   mcp.js           MCP server
   a2a.js           A2A server and agent card
   openapi.js       OpenAPI document
-tests/             Vitest suite (about 750 tests)
+tests/             Vitest suite (about 770 tests)
 evals/             Conversation-quality question set, grader and manual runner
 wrangler.toml      Worker configuration
 ```
@@ -236,7 +236,7 @@ flag; see the README in that directory.
 
 ### Manual review of the web chat
 
-A short pass for a reviewer, in a browser. Steps 1 to 3 and 7 call no model.
+A short pass for a reviewer, in a browser. Steps 1 to 3, 8 and 10 call no model.
 
 1. **Personal link.** Open `/#key=<key>`. The chat opens and the key
    disappears from the address bar.
@@ -247,7 +247,7 @@ A short pass for a reviewer, in a browser. Steps 1 to 3 and 7 call no model.
    and the form says to paste it instead.
 4. **Language.** Ask one question in Polish and one in English. Each answer
    comes back in the language of its question, and "Pozostało pytań dziś"
-   goes down by one each time.
+   goes down.
 5. **Follow-up.** Ask about one project, then "A co było w nim
    najtrudniejsze?". The answer is about that project.
 6. **New conversation.** "Nowa rozmowa" clears the transcript and brings

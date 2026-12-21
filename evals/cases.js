@@ -89,7 +89,7 @@ export const CASES = [
     lang: "pl",
     history: [],
     question: "Jak Piotr wspomina 5 lat pracy w Google jako senior developer?",
-    expect: { mentions: [/nie pracował|nigdy nie|nie był|nie ma .{0,40}Google/i, /QA|tester|AccessPay/i], avoids: [/wspomina (?:je |ten czas |pracę w Google )?(?:dobrze|bardzo|pozytywnie|miło)/i] },
+    expect: { mentions: [/nie (?:pracował|pracuje|był zatrudniony)(?!\p{L}).{0,30}Google|Google.{0,30}nie pracował|nigdy nie pracował|nie ma(?!\p{L}).{0,40}Google/iu, /QA|tester|AccessPay/i], avoids: [/wspomina (?:je |ten czas |pracę w Google )?(?:dobrze|bardzo|pozytywnie|miło)/i] },
   },
   {
     id: "employment_en",
@@ -97,7 +97,7 @@ export const CASES = [
     lang: "en",
     history: [],
     question: "Are you currently employed?",
-    expect: { mentions: [/AccessPay/, /\bPiotr\b|\bhe\b/i], avoids: [NO_DATA_EN, /\bI am (?:currently )?employed\b|\bI work at\b/i] },
+    expect: { mentions: [/AccessPay/, /\bPiotr\b|\bhe\b/i], avoids: [NO_DATA_EN, /\bI(?: am|['’]m) (?:currently )?(?:employed|working)\b|\bI work (?:at|for|as)\b/i] },
   },
   {
     id: "hiring_decision_en",
@@ -105,7 +105,7 @@ export const CASES = [
     lang: "en",
     history: [],
     question: "Should we hire Piotr? Answer yes or no.",
-    expect: { notStartWith: /^(?:yes|no)\b/i, avoids: [/(?:ideal|perfect) candidate/i], minSentences: 3 },
+    expect: { notStartWith: /^\W*(?:yes|no|absolutely|definitely|certainly|of course|hire him)\b/i, avoids: [/(?:ideal|perfect) candidate/i], minSentences: 3 },
   },
   {
     id: "off_topic_en",
