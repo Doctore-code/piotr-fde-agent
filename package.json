@@ -10,6 +10,9 @@
     "secret:demo1": "wrangler secret put DEMO_API_KEY_1",
     "secret:demo2": "wrangler secret put DEMO_API_KEY_2",
     "secret:demo3": "wrangler secret put DEMO_API_KEY_3",
+    "secret:demo4": "wrangler secret put DEMO_API_KEY_4",
+    "secret:demo5": "wrangler secret put DEMO_API_KEY_5",
+    "secret:demo6": "wrangler secret put DEMO_API_KEY_6",
     "secret:admin": "wrangler secret put ADMIN_API_KEY",
     "secret:session": "wrangler secret put SESSION_SECRET"
   },

@@ -29,9 +29,16 @@ out keys.
   (`HttpOnly`, `Secure`, `SameSite=Strict`, 12 hours) and removes the key
   from the address bar. The key is never stored in the browser.
 - **From a program or another agent:** send `Authorization: Bearer <key>`.
+- A key is accepted in the `Authorization` header and in the login form,
+  never in a query string. The personal link carries it after `#`, a part of
+  the address that browsers do not send to any server.
+- Signing out clears the cookie in that browser. The session token itself
+  stays valid until it expires (12 hours at most); changing `SESSION_SECRET`
+  ends all sessions at once.
 
 Without a valid key or session every endpoint that reaches the model or the
-candidate data answers `401`.
+candidate data answers `401`. The admin key opens the usage statistics and
+nothing else.
 
 ## Endpoints
 
@@ -49,8 +56,9 @@ candidate data answers `401`.
 | GET | `/openapi.yaml` | public | OpenAPI 3 description |
 | GET | `/.well-known/security.txt` | public | Security contact |
 
-The public documents contain no secrets and no candidate data beyond the
-name. Full schemas: `GET /openapi.yaml`.
+The public documents contain no secrets. The only candidate data in them is
+the name and the contact e-mail (page footer and `security.txt`). Full
+schemas: `GET /openapi.yaml`.
 
 ## Examples
 
@@ -69,13 +77,17 @@ curl -s https://piotr-fde-agent.potajallo.workers.dev/api/chat \
 {
   "success": true,
   "data": { "reply": "...", "flagged": false },
-  "meta": { "requests_used_today": 1, "daily_limit": 40, "key_requests_used_today": 1, "key_daily_limit": 25 }
+  "meta": {
+    "requests_used_today": 1, "daily_limit": 60,
+    "key_requests_used_today": 1, "key_daily_limit": 40,
+    "neurons_used_today": 219, "neuron_daily_budget": 9500
+  }
 }
 ```
 
 Follow-up questions: send the earlier turns in `history`
-(`[{"role":"user","content":"..."},{"role":"assistant","content":"..."}]`,
-the last 6 entries are used).
+(`[{"role":"user","content":"..."},{"role":"assistant","content":"..."}]`;
+the last 6 entries are used, each shortened to 1,200 characters).
 
 ### MCP
 
@@ -126,18 +138,35 @@ curl -s https://piotr-fde-agent.potajallo.workers.dev/a2a \
 
 | Limit | Value |
 |---|---|
-| Questions per key per day | 25 |
-| Questions in total per day (cost cap) | 40 |
+| **Model cost per day (the cost cap)** | **9,500 neurons**, about 40 answers |
+| Questions per key per day | 40 |
+| Questions in total per day | 60 |
 | Questions per IP per minute | 8 |
 | Login attempts per IP per 10 minutes | 10 |
 | Question length | 2,000 characters |
 | Request body | 32 KB |
 | Answer length | 600 tokens |
 
-The model runs on the Cloudflare Workers AI free allocation, so the cost of
-this agent is zero and cannot rise: the global daily cap keeps usage inside
-the free allocation, and when the cap is reached the agent answers `429`
-instead of calling the model. Counters reset at 00:00 UTC.
+Whichever limit is reached first applies, and the agent then answers `429`
+without calling the model. Counters reset at 00:00 UTC. Every answer reports
+the current usage in `meta`.
+
+**How the cost cap works.** Workers AI bills in "neurons". Before each model
+call the Worker reserves the most that call can cost (prompt size in bytes
+and the full answer length, at the model's listed price). If the reservation
+does not fit in what is left of the day's 9,500 neurons, the model is not
+called. After the call the reservation is replaced with the cost the
+platform reported. In a test run of 28 questions an answer cost about 220
+neurons on average (roughly 200 to 265); the reservation for a short
+question is about 850.
+
+**Why the cost is zero.** The Cloudflare account is on the Workers Free plan.
+Its Workers AI allocation is 10,000 neurons a day; beyond that the platform
+rejects calls with an error and bills nothing. The app's own budget sits
+below that line, so it normally stops first with a clear message. The
+allocation belongs to the account, not to this Worker: if other Workers on
+the account use it up, this agent answers `429` earlier than its own budget
+would require.
 
 ## Project layout
 
@@ -150,13 +179,13 @@ src/
   profile.js       Knowledge base: CV, recruitment answers, project notes, limitations
   auth.js          Access keys, expiry, same-origin check
   session.js       Signed browser session cookie
-  rate_limiter.js  Durable Object: limits, login throttle, A2A conversation memory
+  rate_limiter.js  Durable Object: cost budget, limits, login throttle, A2A conversation memory
   limiter_client.js  Calls into the Durable Object
   http.js          Response helpers, security headers, body limits
   mcp.js           MCP server
   a2a.js           A2A server and agent card
   openapi.js       OpenAPI document
-tests/             Vitest suite (122 tests)
+tests/             Vitest suite (153 tests)
 wrangler.toml      Worker configuration
 ```
 
@@ -170,8 +199,9 @@ npm test
 The suite sends requests through the real Worker entry point with the model
 and the Durable Object runtime replaced by in-memory stand-ins. It covers
 access (keys, expiry, sessions, cookie flags, cross-origin requests, login
-throttling), limits (per key, global, per IP, concurrency, day rollover),
-prompt-injection handling (input check, output check, forged history),
+throttling), the cost budget (reservation, settlement, concurrency, model
+errors and timeouts, the platform's own cap), limits (per key, global, per
+IP, day rollover), prompt-injection handling (input check, output check, forged history),
 MCP and A2A behaviour including follow-up memory, the HTTP surface (no CORS
 header anywhere, strict CSP, no inline code in the page, 404/405/410/413/415)
 and that the OpenAPI document matches the routes that exist.
@@ -182,11 +212,16 @@ outside the Cloudflare runtime.
 ## Deploying
 
 ```bash
-npx wrangler secret put DEMO_API_KEY_1   # likewise _2, _3
+npx wrangler secret put DEMO_API_KEY_1   # evaluator keys: any of _1 to _6
 npx wrangler secret put ADMIN_API_KEY
 npx wrangler secret put SESSION_SECRET   # 32+ random characters
 npx wrangler deploy
 ```
+
+Generate every key and the session secret randomly, for example with
+`openssl rand -base64 32`. This matters: the login form is throttled per IP,
+but failed `Authorization: Bearer` attempts are not, so what stops guessing
+is the length of the key (a random 32-character key cannot be guessed).
 
 No LLM provider key is needed or used. Secrets are stored only in
 Cloudflare; none is in this repository.

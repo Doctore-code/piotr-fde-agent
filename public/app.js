@@ -9,6 +9,9 @@
 
   const STORAGE_KEY = "piotr-agent-conversation";
   const MAX_HISTORY = 6;
+  const TYPICAL_ANSWER_NEURONS = 220;
+  const WORST_CASE_QUESTION_NEURONS = 900;
+  const KEY_IN_QUERY_HINT = "Kod podany w adresie po znaku zapytania nie jest przyjmowany. Wklej kod poniżej.";
   const GREETING =
     "Cześć! Jestem agentem rekrutacyjnym Piotra. Zapytaj o jego doświadczenie, projekty, mocne i słabe strony, " +
     "motywację albo warunki współpracy. Możesz pisać po polsku lub po angielsku.";
@@ -82,6 +85,16 @@
     }
   }
 
+  // The cost budget is counted in neurons (the unit Workers AI bills in), so
+  // the number of answers it still covers is an estimate: a question is
+  // admitted while its worst-case cost still fits, and then costs far less.
+  function answersLeftInBudget(usage) {
+    if (typeof usage.neuron_daily_budget !== "number" || typeof usage.neurons_used_today !== "number") return Infinity;
+    const left = usage.neuron_daily_budget - usage.neurons_used_today;
+    if (left < WORST_CASE_QUESTION_NEURONS) return 0;
+    return Math.floor((left - WORST_CASE_QUESTION_NEURONS) / TYPICAL_ANSWER_NEURONS) + 1;
+  }
+
   function setQuota(usage) {
     if (!usage || typeof usage.key_daily_limit !== "number") {
       el.quota.textContent = "";
@@ -89,7 +102,7 @@
     }
     const keyLeft = usage.key_daily_limit - usage.key_requests_used_today;
     const globalLeft = usage.daily_limit - usage.requests_used_today;
-    const left = Math.max(0, Math.min(keyLeft, globalLeft));
+    const left = Math.max(0, Math.min(keyLeft, globalLeft, answersLeftInBudget(usage)));
     el.quota.textContent = `Pozostało pytań dziś: ${left}`;
   }
 
@@ -278,19 +291,18 @@
   }
 
   // The personal link carries the key after "#", which browsers never send to
-  // any server. "?key=" is accepted too. Either way the key is removed from
+  // any server. A key after "?" is not accepted: it would already have been
+  // sent to the server as part of the address. Either way it is removed from
   // the address bar and history before anything else happens.
   function takeKeyFromUrl() {
     const url = new URL(window.location.href);
-    const fromHash = new URLSearchParams(url.hash.replace(/^#/, "")).get("key");
-    const fromQuery = url.searchParams.get("key");
-    const key = fromHash || fromQuery;
-    if (key) {
-      url.hash = "";
+    const key = new URLSearchParams(url.hash.replace(/^#/, "")).get("key");
+    const keyInQuery = url.searchParams.has("key");
+    if (key || keyInQuery) {
       url.searchParams.delete("key");
       window.history.replaceState(null, "", url.pathname + url.search);
     }
-    return key;
+    return { key, keyInQuery };
   }
 
   // ---------- wiring ----------
@@ -343,7 +355,7 @@
   });
 
   (async function start() {
-    const key = takeKeyFromUrl();
+    const { key, keyInQuery } = takeKeyFromUrl();
     if (key) {
       await login(key);
       return;
@@ -352,7 +364,7 @@
     if (payload && payload.success && payload.data && payload.data.authenticated) {
       openChat(payload.data.usage);
     } else {
-      openLogin("");
+      openLogin(keyInQuery ? KEY_IN_QUERY_HINT : "");
     }
   })();
 })();

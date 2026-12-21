@@ -15,11 +15,18 @@ info:
     - A2A 0.3.0: POST /a2a (metoda message/send), karta agenta pod /.well-known/agent-card.json.
 
     Dostęp jest wyłącznie z zaproszenia. Klucz dostępu z wiadomości e-mail podaje się w nagłówku
-    "Authorization: Bearer <klucz>". Żaden endpoint nie wydaje kluczy.
+    "Authorization: Bearer <klucz>". Żaden endpoint nie wydaje kluczy, a klucz nigdy nie jest
+    przyjmowany w adresie URL.
 
-    Limity (ochrona kosztu): 25 zapytań dziennie na klucz, 40 dziennie łącznie, 8 na minutę z jednego
-    adresu IP. Limity dzienne odnawiają się o północy UTC. API nie wysyła nagłówków CORS: jest
-    przeznaczone do wywołań serwer-serwer, a nie z cudzych stron w przeglądarce.
+    Limit kosztu: dzienny budżet 9500 neuronów (jednostka rozliczeniowa Workers AI; jedna odpowiedź
+    to zwykle ok. 220). Przed każdym wywołaniem modelu rezerwowany jest jego maksymalny możliwy koszt;
+    gdy rezerwacja się nie mieści, API odpowiada 429 i modelu nie wywołuje. Limity nadużyć: 40 zapytań
+    dziennie na klucz, 60 dziennie łącznie, 8 na minutę z jednego adresu IP. Obowiązuje ten limit,
+    który zostanie osiągnięty pierwszy. Limity dzienne odnawiają się o północy UTC. Bieżące zużycie
+    jest w polu "meta" każdej odpowiedzi.
+
+    API nie wysyła nagłówków CORS: jest przeznaczone do wywołań serwer-serwer, a nie z cudzych stron
+    w przeglądarce.
 servers:
   - url: https://piotr-fde-agent.potajallo.workers.dev
 security:
@@ -40,7 +47,7 @@ components:
           enum: [user, assistant]
         content:
           type: string
-          maxLength: 2000
+          description: Treść tury. Dłuższa niż 1200 znaków jest skracana do 1200.
     ChatRequest:
       type: object
       required: [message]
@@ -57,15 +64,24 @@ components:
             $ref: "#/components/schemas/HistoryMessage"
     Usage:
       type: object
+      description: Zużycie limitów w bieżącej dobie UTC.
       properties:
         requests_used_today:
           type: integer
+          description: Zapytania wszystkich kluczy łącznie.
         daily_limit:
           type: integer
         key_requests_used_today:
           type: integer
+          description: Zapytania tego klucza.
         key_daily_limit:
           type: integer
+        neurons_used_today:
+          type: integer
+          description: Koszt modelu zużyty dziś, w neuronach Workers AI (wraz z rezerwacjami trwających zapytań).
+        neuron_daily_budget:
+          type: integer
+          description: Dzienny budżet kosztu modelu w neuronach.
     ChatResponse:
       type: object
       properties:
@@ -103,7 +119,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     RateLimited:
-      description: Przekroczony limit. Nagłówek Retry-After jest ustawiany dla limitu minutowego.
+      description: Przekroczony limit zapytań albo dzienny budżet kosztu. Nagłówek Retry-After jest ustawiany dla limitu minutowego.
       content:
         application/json:
           schema:
@@ -227,7 +243,7 @@ paths:
       summary: Zużycie limitów (tylko klucz administracyjny)
       responses:
         "200":
-          description: Liczniki dzienne.
+          description: Liczniki dzienne zapytań (łącznie i na klucz) oraz zużycie budżetu neuronów.
         "401":
           $ref: "#/components/responses/Unauthorized"
   /mcp:

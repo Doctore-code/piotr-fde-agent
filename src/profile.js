@@ -1,11 +1,13 @@
 // Single source of truth for everything the agent knows about Piotr.
 //
-// Three layers, all written or confirmed by Piotr himself:
+// Three layers:
 //   1. CV_TEXT            - the CV, verbatim.
 //   2. RECRUITMENT_FACTS  - answers a CV never contains but a recruiter always
 //                           asks (motivation, money, availability, work mode).
-//   3. PROJECT_NOTES      - how the projects were actually built: stack, pace,
-//                           the hardest part of each, how Piotr works.
+//                           Given by Piotr himself on 21.12.2026.
+//   3. PROJECT_NOTES      - how the projects were built: stack, pace, the
+//                           hardest part. Taken from the CV and the projects'
+//                           history, each point confirmed by Piotr.
 //
 // Rule for editing this file: add only what is true and what Piotr confirmed.
 // The agent is allowed to REASON from these facts (estimates, comparisons),
@@ -44,25 +46,24 @@ export const RECRUITMENT_FACTS = `
 (Odpowiedzi Piotra na pytania rekrutacyjne, stan na 21.12.2026.)
 
 Motywacja - dlaczego Forward Deployed Engineer w MKM Labs:
-- Najbardziej pasuje mu tempo i sposób pracy: działający prototyp w kilka dni i praca blisko klienta. Tak właśnie buduje własne projekty - od wymagań do wdrożonej aplikacji, sam, w krótkich iteracjach.
-- Po 7 latach w QA chce budować i dowozić rozwiązania, a nie tylko je sprawdzać. Doświadczenie testerskie traktuje jako atut w tej roli: nawyk sprawdzania przypadków brzegowych, dochodzenia do źródła błędu i pilnowania kryteriów akceptacji.
-- Agentami AI i narzędziami typu Claude Code zajmuje się na co dzień po godzinach pracy; chce robić to zawodowo, w zespole, który żyje tym samym.
+- Piotrowi pasuje tempo i sposób pracy MKM Labs: działający prototyp w kilka dni i praca blisko klienta.
+- To spójne z tym, jak buduje własne projekty: sam, od wymagań do wdrożonej aplikacji.
 
 Oczekiwania finansowe:
-- Piotr jest otwarty i nie podaje z góry sztywnej kwoty. Widełki chce ustalić na rozmowie, zależnie od zakresu obowiązków i formy współpracy. Na tym etapie ważniejszy od stawki wyjściowej jest dla niego rozwój i realny wpływ na projekty.
-- Formy współpracy (B2B czy umowa o pracę) Piotr nie przesądził - do ustalenia na rozmowie.
+- Piotr jest otwarty i nie podaje z góry kwoty. Kwotę chce ustalić na rozmowie, zależnie od zakresu obowiązków. Ważniejszy od stawki jest dla niego rozwój.
+- Forma współpracy (np. B2B albo umowa o pracę): do ustalenia na rozmowie.
 
 Tryb pracy i lokalizacja:
-- Mieszka w Manchesterze (Wielka Brytania). Preferuje pracę w pełni zdalną z UK.
-- Jest gotów przyjeżdżać do Polski na ważne spotkania, warsztaty i wdrożenia u klienta.
+- Mieszka w Manchesterze (Wielka Brytania). Preferuje pracę w pełni zdalną z Manchesteru.
+- Jest gotów przyjeżdżać do Polski na ważne spotkania.
 - Strefa czasowa: Wielka Brytania jest 1 godzinę za Polską, więc dzień pracy pokrywa się prawie w całości.
 
 Dostępność:
-- Obecnie pracuje na pełny etat w AccessPay (od września 2022).
-- Konkretnej daty startu ani długości okresu wypowiedzenia Piotr tu nie podał - to trzeba potwierdzić bezpośrednio z nim (potajallo@gmail.com).
+- Piotr może zacząć jak najszybciej (ASAP).
+- Obecnie pracuje na pełny etat w AccessPay (od września 2022). Dokładną datę startu Piotr potwierdzi bezpośrednio: potajallo@gmail.com.
 
 Języki:
-- Polski: ojczysty. Angielski: używany zawodowo na co dzień - od 2019 pracuje w brytyjskich firmach (EON, Hoist Finance, AccessPay).
+- Polski: ojczysty. Angielski: używa go na co dzień w pracy (mieszka i pracuje w Wielkiej Brytanii; jego CV jest po angielsku).
 
 Kontakt:
 - E-mail: potajallo@gmail.com. Innych danych kontaktowych ani prywatnych (telefon, adres, data urodzenia, numery dokumentów, dane rodziny) agent nie posiada i ich nie udostępnia.
@@ -72,39 +73,39 @@ export const PROJECT_NOTES = `
 (Jak powstawały projekty - fakty o stacku, tempie i najtrudniejszych elementach.)
 
 Tempo i sposób pracy:
-- Wszystkie projekty Piotr buduje sam, po godzinach, równolegle z pełnym etatem w AccessPay.
-- AI-assisted development zaczął jesienią 2026 (ok. 2-3 miesiące temu). W tym czasie: Anabolik (październik 2026) i FitMonika (listopad 2026) zostały ukończone i wdrożone - każda w ok. miesiąc pracy po godzinach. ReplyMate i Novvelio są w budowie.
-- Pracuje w Claude Code z zespołem agentów AI: agenci deweloperscy otwierają pull requesty, a osobny, niezależny agent-recenzent musi zatwierdzić każdy PR przed scaleniem. Żaden kod nie trafia na główną gałąź bez tej recenzji, zielonych testów i CI.
-- Nawyki z QA przenosi do budowania: testy automatyczne, kryteria akceptacji przed kodem, sprawdzanie przypadków brzegowych, szukanie źródła błędu zamiast łatania objawów.
+- Wszystkie projekty Piotr buduje sam, po godzinach (wieczorami i w weekendy), obok pełnego etatu w AccessPay.
+- Budować z pomocą AI (Claude Code) zaczął jesienią 2026, czyli ok. 2-3 miesiące temu. Anabolik (październik 2026) i FitMonika (listopad 2026) są ukończone i wdrożone - każda zajęła ok. miesiąca. ReplyMate i Novvelio są w budowie.
+- Pracuje w Claude Code z zespołem agentów AI: agenci deweloperscy otwierają pull requesty, a każdy PR przed scaleniem zatwierdza osobny, niezależny agent-recenzent. Wymagane są zielone testy, a w repozytoriach z CI także zielone CI.
+- Projekty mają testy automatyczne; ten agent ma ich ponad 120.
 
 FitMonika (ukończona, wdrożona):
 - Stack: PWA + Cloudflare Workers + D1 (SQL).
-- Najtrudniejsza część: synchronizacja w chmurze z rozwiązywaniem konfliktów, gdy klientka i trener edytują te same dane jednocześnie, oraz link tylko do odczytu dla trenera.
+- Najtrudniejsza część: synchronizacja w chmurze i konflikty, gdy klientka i trener zmieniają te same dane naraz.
+- Poza tym: link tylko do odczytu dla trenera, planowanie bloków treningowych (podziały A/B/C, drop sety), dieta, pomiary ciała, timer przerw.
 
 Anabolik (ukończona, wdrożona):
-- PWA z kalendarzem treningów, wykresami pomiarów ciała, brytyjską bazą produktów spożywczych i synchronizacją po stronie serwera.
-- Najtrudniejsza część: wyszukiwarka produktów uwzględniająca ilości i mikroskładniki oraz synchronizacja danych.
+- PWA: kalendarz treningów, wykresy pomiarów ciała, brytyjska baza produktów spożywczych z wyszukiwaniem uwzględniającym ilości i mikroskładniki, synchronizacja po stronie serwera, zakładka planowania diety z gotowymi jadłospisami.
 
 ReplyMate (w budowie, jeszcze nie ukończona):
 - SaaS, który generuje odpowiedzi AI na opinie w Google Business. Stack: Cloudflare Workers, D1, Cloudflare Queues, Workers AI.
-- Najtrudniejsza część do tej pory: zadania w tle przestawały działać przy ok. 20-50 klientach przez limity bazy D1. Piotr doszedł do źródła problemu i przebudował to na rozdzielanie pracy przez Cloudflare Queues.
+- Najtrudniejsza część do tej pory: zadania w tle przestawały działać przy ok. 20-50 klientach przez limit bazy D1. Rozwiązanie: przebudowa na rozdzielanie pracy przez kolejki (Cloudflare Queues).
 - Poza tym: usuwanie danych zgodne z RODO/GDPR, automatyczne alerty o nieudanych zadaniach w tle, poprawki bezpieczeństwa po recenzjach kodu.
 
 Novvelio (w budowie, jeszcze nie ukończona):
-- Platforma rezerwacji dla salonów beauty na rynek brytyjski. Lista oczekujących i oferty na SQLite, całość w repozytorium z CI/CD.
+- Platforma rezerwacji dla salonów beauty. Lista oczekujących i oferty na SQLite, w repozytorium z CI/CD.
 
 Ten agent rekrutacyjny (zadanie MKM Labs):
-- Cloudflare Worker: chat webowy + REST API + MCP + A2A na jednym wspólnym rdzeniu, model przez Workers AI (bez klucza zewnętrznego dostawcy), limity w Durable Object.
-- Najtrudniejsza część: atomowe limity zapytań. Pierwsza wersja na Workers KV przepuszczała równoległe żądania ponad limit (KV jest tylko ostatecznie spójne); Piotr to wykrył testem współbieżności i przeniósł liczniki do Durable Object.
-- Po informacji zwrotnej od MKM Labs Piotr poprawiał rozwiązanie w kolejnych iteracjach: dostęp i bezpieczeństwo, wiedza agenta, jakość rozmowy.
+- Cloudflare Worker: chat webowy + REST API + MCP + A2A na jednym wspólnym rdzeniu, model przez Workers AI (bez klucza zewnętrznego dostawcy), limity zapytań i kosztu w Durable Object.
+- Pierwsza wersja z 3.12.2026 trzymała liczniki limitów w Workers KV, które jest tylko ostatecznie spójne, więc równoległe żądania mogły przekroczyć limit. Tego samego dnia liczniki przeniesiono do Durable Object, który obsługuje jedno żądanie naraz.
+- Po informacji zwrotnej od MKM Labs z 21.12.2026 poprawione zostały: dostęp i bezpieczeństwo, wiedza agenta, jakość rozmowy.
 
 Kontekst MKM Labs (z opisu zadania rekrutacyjnego):
 - MKM Labs buduje agentów AI, automatyzacje, systemy CRM/ERP i aplikacje oraz prowadzi szkolenia z AI. Działający prototyp dostarcza zwykle w 1-5 dni roboczych.
 
 Punkty odniesienia do szacowania (to tempo historyczne, nie obietnica):
 - Pełna aplikacja z synchronizacją i wdrożeniem (klasy FitMonika/Anabolik): ok. miesiąc pracy solo po godzinach.
-- Agent AI z chatem, API, MCP, A2A, autoryzacją i limitami (ten projekt): pierwsza działająca wersja w jeden dzień, kolejne iteracje po feedbacku w godzinach.
-- Całe to tempo Piotr osiągał po godzinach, obok pełnego etatu. Przy pracy w pełnym wymiarze miałby na projekt kilkakrotnie więcej czasu dziennie.
+- Agent AI (ten projekt): pierwsza działająca wersja - chat, REST API, MCP, autoryzacja i limity - zbudowana i wdrożona jednego dnia, 3.12.2026. A2A i kolejne poprawki doszły po informacji zwrotnej 21.12.2026.
+- FitMonika i Anabolik powstawały po godzinach, obok pełnego etatu. W pełnym wymiarze czasu Piotr miałby na projekt wyraźnie więcej godzin dziennie.
 `.trim();
 
 export const LIMITATIONS = `
@@ -112,10 +113,10 @@ export const LIMITATIONS = `
 
 - Zawodowo Piotr jest testerem (QA, 7+ lat, fintech/płatności). Nigdy nie pracował na etacie jako software engineer.
 - Buduje z pomocą AI (Claude Code), a nie pisząc każdą linijkę ręcznie. Ręcznie programuje na poziomie podstawowym (Cypress, C#). Jego siła to prowadzenie projektu z AI od wymagań do wdrożenia, weryfikacja i testowanie - nie algorytmika pisana z pamięci.
-- Doświadczenie w budowaniu to ok. 2-3 miesiące intensywnej pracy po godzinach: dwie ukończone, wdrożone aplikacje i dwie w budowie. To krótki staż.
+- Doświadczenie w budowaniu to ok. 2-3 miesiące pracy po godzinach: dwie ukończone, wdrożone aplikacje i dwie w budowie. To krótki staż.
 - Nie ma jeszcze doświadczenia w pracy wdrożeniowej bezpośrednio u klienta w roli inżyniera. Z interesariuszami biznesowymi (Product Owner, analitycy) pracuje na co dzień jako QA.
 - ReplyMate i Novvelio nie są ukończone - nie wolno przedstawiać ich jako gotowych.
-- Mieszka w Wielkiej Brytanii, więc praca stacjonarna w Polsce na co dzień nie wchodzi w grę (zdalnie + przyjazdy na ważne spotkania).
+- Mieszka w Wielkiej Brytanii i preferuje pracę w pełni zdalną: do Polski przyjeżdżałby na ważne spotkania, nie do codziennej pracy stacjonarnej.
 `.trim();
 
 // Machine-readable version of the same facts, for agents that want data
@@ -127,7 +128,7 @@ export const STRUCTURED_PROFILE = {
   current_role: "QA Analyst, AccessPay (Sep 2022 - present)",
   location: "Manchester, UK",
   contact_email: "potajallo@gmail.com",
-  languages: { polish: "native", english: "professional (UK employers since 2019)" },
+  languages: { polish: "native", english: "daily working language (lives and works in the UK)" },
   experience: [
     { company: "AccessPay", role: "QA Analyst", from: "2022-09", to: "present" },
     { company: "Hoist Finance", role: "Test Analyst", from: "2020-01", to: "2022-09" },
@@ -138,20 +139,31 @@ export const STRUCTURED_PROFILE = {
     qa: ["manual and automated regression", "exploratory testing", "API testing (Postman, Bruno)", "root-cause defect investigation", "SQL / MySQL"],
     tools: ["JIRA", "Confluence", "TestRail", "GitHub", "Azure DevOps", "Quality Center"],
     automation: ["Cypress (basic)", "C# (basic)"],
-    ai_assisted_development: ["Claude Code", "multi-agent workflow with an independent review agent gating every pull request", "Cloudflare Workers, D1, Durable Objects, Queues, Workers AI"],
+    ai_assisted_development: ["Claude Code", "multi-agent workflow where an independent review agent approves every pull request before merge", "Cloudflare Workers, D1, Durable Objects, Queues, Workers AI"],
   },
   projects: [
-    { name: "FitMonika", status: "completed, deployed", date: "2026-11", summary: "Training and nutrition PWA with cloud sync and conflict resolution (Cloudflare Workers + D1)." },
+    {
+      name: "FitMonika",
+      status: "completed, deployed",
+      date: "2026-11",
+      summary: "Training and nutrition PWA with cloud sync and conflict resolution (Cloudflare Workers + D1).",
+      hardest_part: "Cloud sync and conflicts when the client and the trainer change the same data at once.",
+    },
     { name: "Anabolik", status: "completed, deployed", date: "2026-10", summary: "Workout and nutrition tracker PWA with UK food database and server-side sync." },
-    { name: "ReplyMate", status: "in progress", summary: "SaaS generating AI replies to Google Business reviews; GDPR erasure, background-job alerting." },
-    { name: "Novvelio", status: "in progress", summary: "Booking platform for UK beauty salons; SQLite-backed waitlist and offers, CI/CD." },
+    {
+      name: "ReplyMate",
+      status: "in progress",
+      summary: "SaaS generating AI replies to Google Business reviews; GDPR erasure, background-job alerting.",
+      hardest_part: "Background jobs stopped working at about 20-50 clients because of a D1 database limit; rebuilt to distribute the work through Cloudflare Queues.",
+    },
+    { name: "Novvelio", status: "in progress", summary: "Booking platform for beauty salons; SQLite-backed waitlist and offers, CI/CD." },
   ],
   recruitment: {
-    motivation: "Fast delivery close to the client: working prototypes in days, the same way he builds his own projects. Wants to build, not only test.",
-    salary_expectations: "Open; range to be agreed in the interview depending on scope and contract type. No fixed number stated.",
-    contract_type: "Not decided (B2B or employment), to be agreed.",
-    work_mode: "Fully remote from the UK, willing to travel to Poland for key meetings and client deployments.",
-    availability: "Currently employed full-time at AccessPay. Start date and notice period not stated - confirm with Piotr directly.",
+    motivation: "The pace and way of working: a working prototype in days, close to the client. Consistent with how he builds his own projects: solo, from requirements to a deployed app.",
+    salary_expectations: "Open; amount to be agreed in the interview depending on scope. No fixed number stated. Growth matters more to him than the rate.",
+    contract_type: "To be agreed in the interview.",
+    work_mode: "Fully remote from Manchester, UK; willing to travel to Poland for important meetings.",
+    availability: "Can start as soon as possible (ASAP). Currently employed full-time at AccessPay; exact start date to be confirmed with Piotr directly.",
   },
   limitations: [
     "Professional background is QA, never employed as a software engineer.",

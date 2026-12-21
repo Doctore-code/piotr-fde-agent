@@ -10,7 +10,7 @@
 // goes through requireAuth() and answerQuestion().
 
 import { requireAuth } from "./auth.js";
-import { answerQuestion, MAX_MESSAGE_LENGTH, MAX_HISTORY_MESSAGES } from "./core.js";
+import { answerQuestion, MAX_MESSAGE_LENGTH, MAX_HISTORY_MESSAGES, MAX_HISTORY_MESSAGE_LENGTH } from "./core.js";
 import { STRUCTURED_PROFILE } from "./profile.js";
 import { json, empty, clientIp, readJsonBody } from "./http.js";
 
@@ -37,7 +37,7 @@ const ASK_TOOL = {
           type: "object",
           properties: {
             role: { type: "string", enum: ["user", "assistant"] },
-            content: { type: "string", maxLength: MAX_MESSAGE_LENGTH },
+            content: { type: "string", description: `Treść tury. Dłuższa niż ${MAX_HISTORY_MESSAGE_LENGTH} znaków jest skracana.` },
           },
           required: ["role", "content"],
         },

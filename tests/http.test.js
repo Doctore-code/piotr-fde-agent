@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createTestEnv, authHeader, send, loginCookie, ORIGIN } from "./helpers.js";
+import { createTestEnv, authHeader, send, loginCookie, ORIGIN, MOCK_USAGE } from "./helpers.js";
 import { MAX_BODY_BYTES } from "../src/http.js";
+import { DAILY_NEURON_BUDGET } from "../src/rate_limiter.js";
 import { STRUCTURED_PROFILE } from "../src/profile.js";
 
 const PUBLIC_DIR = fileURLToPath(new URL("../public/", import.meta.url));
@@ -90,6 +91,12 @@ describe("static UI files", () => {
     expect(js).not.toContain("localStorage");
   });
 
+  it("the page takes the access code only from the part of the address that is never sent to a server", () => {
+    const js = readFileSync(PUBLIC_DIR + "app.js", "utf8");
+    expect(js).toMatch(/new URLSearchParams\(url\.hash/);
+    expect(js).not.toMatch(/searchParams\.get\(/);
+  });
+
   it("only listed files are reachable, and only with GET or HEAD", async () => {
     const env = createTestEnv();
     expect((await send(env, "/index.html")).status).toBe(404);
@@ -145,8 +152,33 @@ describe("POST /api/chat", () => {
     expect(await res.json()).toEqual({
       success: true,
       data: { reply: "MOCK_REPLY", flagged: false },
-      meta: expect.objectContaining({ requests_used_today: 1, key_requests_used_today: 1 }),
+      meta: {
+        requests_used_today: 1,
+        daily_limit: expect.any(Number),
+        key_requests_used_today: 1,
+        key_daily_limit: expect.any(Number),
+        neurons_used_today: Math.ceil(MOCK_USAGE.neurons),
+        neuron_daily_budget: DAILY_NEURON_BUDGET,
+      },
     });
+  });
+
+  it("answers 429 without calling the model when the daily cost budget is used up", async () => {
+    const env = createTestEnv({ AI: { run: vi.fn(async () => ({ response: "A" })) } });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    let res;
+    for (let i = 0; i < 40 && (!res || res.status === 200); i++) {
+      res = await send(env, "/api/chat", { method: "POST", headers: { ...authHeader(env.DEMO_API_KEY_1), "CF-Connecting-IP": `10.2.0.${i}` }, body: { message: "Kim jest Piotr?" } });
+    }
+    log.mockRestore();
+    expect(res.status).toBe(429);
+    const body = await res.json();
+    expect(body).toMatchObject({ success: false, error_code: "rate_limited" });
+    expect(body.error).toMatch(/budżet/i);
+    expect(body.meta.neurons_used_today).toBeLessThanOrEqual(DAILY_NEURON_BUDGET);
+    const calls = env.AI.run.mock.calls.length;
+    expect(calls).toBeGreaterThan(5);
+    expect(calls).toBeLessThan(40);
   });
 
   it("requires JSON, a sane size and a message", async () => {
@@ -211,7 +243,11 @@ describe("other endpoints", () => {
     expect((await send(env, "/api/admin/stats")).status).toBe(401);
     expect((await send(env, "/api/admin/stats", { headers: authHeader(env.DEMO_API_KEY_1) })).status).toBe(401);
     const res = await send(env, "/api/admin/stats", { headers: authHeader(env.ADMIN_API_KEY) });
-    expect((await res.json()).data).toMatchObject({ requests_used_today: 1 });
+    expect((await res.json()).data).toMatchObject({
+      requests_used_today: 1,
+      neurons_used_today: Math.ceil(MOCK_USAGE.neurons),
+      neuron_daily_budget: DAILY_NEURON_BUDGET,
+    });
   });
 });
 

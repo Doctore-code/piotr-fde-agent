@@ -14,8 +14,19 @@ async function call(env, payload) {
   return res.json();
 }
 
-export function checkAndIncrementBudget(env, keyId, ip) {
-  return call(env, { action: "check_and_increment", keyId, ip });
+/** Counts one request and reserves `reserveNeurons` for the model call that follows (0 = no model call). */
+export function checkAndIncrementBudget(env, keyId, ip, reserveNeurons = 0) {
+  return call(env, { action: "check_and_increment", keyId, ip, reserveNeurons });
+}
+
+/** Reserves neurons for one more model call inside an already admitted request (the fallback model). */
+export function reserveNeurons(env, amount) {
+  return call(env, { action: "reserve_neurons", amount });
+}
+
+/** Replaces a reservation made on `date` with the real cost of the call. */
+export function settleNeurons(env, { date, reserved, actual }) {
+  return call(env, { action: "settle_neurons", date, reserved, actual });
 }
 
 export function getBudgetStats(env) {

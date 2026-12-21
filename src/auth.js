@@ -6,7 +6,9 @@
 //                                            exchanging the same access key
 //                                            once at POST /api/session.
 // Nothing here ever hands a key out. Keys are provisioned as Worker secrets
-// and delivered to the evaluators out of band (in the e-mail).
+// and delivered to the evaluators out of band (in the e-mail). A key is only
+// ever read from the Authorization header or the login request body, never
+// from a query string, so it cannot end up in request logs.
 
 import { readSession } from "./session.js";
 
@@ -37,20 +39,27 @@ export async function sha256Hex(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Evaluator keys currently configured. The admin key is deliberately not among them. */
+const EVALUATOR_KEY_SLOTS = 6;
+
+/**
+ * Evaluator keys currently configured (DEMO_API_KEY_1 .. DEMO_API_KEY_6).
+ * The admin key is never one of them: a slot that happens to hold the same
+ * value as ADMIN_API_KEY is ignored, so the admin key cannot open the chat.
+ */
 export function evaluatorKeys(env) {
-  return [env.DEMO_API_KEY_1, env.DEMO_API_KEY_2, env.DEMO_API_KEY_3].filter(
-    (key) => typeof key === "string" && key.length > 0
+  return Array.from({ length: EVALUATOR_KEY_SLOTS }, (_, i) => env[`DEMO_API_KEY_${i + 1}`]).filter(
+    (key) => typeof key === "string" && key.length > 0 && key !== env.ADMIN_API_KEY
   );
 }
 
 /**
  * Evaluator access is time-boxed: ACCESS_EXPIRES_AT (ISO date, plain var in
- * wrangler.toml) closes all evaluator keys and sessions at once. A value that
- * cannot be parsed counts as expired - a typo must not leave access open.
+ * wrangler.toml) closes all evaluator keys and sessions at once. Fails
+ * closed: a missing value or one that cannot be parsed counts as expired, so
+ * neither a forgotten setting nor a typo can leave access open forever.
  */
 export function evaluatorAccessExpired(env, now = Date.now()) {
-  if (!env.ACCESS_EXPIRES_AT) return false;
+  if (typeof env.ACCESS_EXPIRES_AT !== "string" || !env.ACCESS_EXPIRES_AT) return true;
   const expiresAt = Date.parse(env.ACCESS_EXPIRES_AT);
   return Number.isNaN(expiresAt) || now > expiresAt;
 }
@@ -98,18 +107,22 @@ export function isSameOrigin(request) {
 export async function requireAuth(request, env, { adminOnly = false } = {}) {
   const token = extractBearer(request);
 
+  // Least privilege in both directions: the admin key opens admin routes and
+  // nothing else (it cannot ask the model, so it cannot spend the budget and
+  // is not affected by the evaluator expiry), and evaluator keys never open
+  // an admin route.
+  if (adminOnly) {
+    if (!token) return deny("missing");
+    const isAdmin = Boolean(env.ADMIN_API_KEY) && (await timingSafeEqual(token, env.ADMIN_API_KEY));
+    return isAdmin ? { ok: true, role: "admin", via: "bearer", keyId: await sha256Hex(token) } : deny("adminOnly");
+  }
+
   if (token) {
-    if (env.ADMIN_API_KEY && (await timingSafeEqual(token, env.ADMIN_API_KEY))) {
-      return { ok: true, role: "admin", via: "bearer", keyId: await sha256Hex(token) };
-    }
-    if (adminOnly) return deny("adminOnly");
     const keyId = await matchEvaluatorKey(env, token);
     if (!keyId) return deny("invalid");
     if (evaluatorAccessExpired(env)) return deny("expired");
     return { ok: true, role: "evaluator", via: "bearer", keyId };
   }
-
-  if (adminOnly) return deny("missing");
 
   const session = await readSession(request, env);
   if (!session) return deny("missing");

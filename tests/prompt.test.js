@@ -42,6 +42,7 @@ describe("system prompt", () => {
     expect(SYSTEM_PROMPT).toMatch(/NIE odpowiadaj "nie mam tej informacji"/);
     expect(SYSTEM_PROMPT).toMatch(/FAŁSZYWE ZAŁOŻENIE/);
     expect(SYSTEM_PROMPT).toMatch(/BRAK DANYCH/);
+    expect(SYSTEM_PROMPT).toMatch(/wskaż ją na podstawie opisanych funkcji tego projektu i zaznacz, że to Twoja ocena/);
   });
 
   it("forbids deciding about hiring, trailing offers and known language calques", () => {

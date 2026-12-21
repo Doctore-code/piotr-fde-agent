@@ -129,7 +129,7 @@ describe("GET and DELETE /api/session", () => {
     const cookie = await loginCookie(env);
     const signedIn = await (await send(env, "/api/session", { headers: { Cookie: cookie } })).json();
     expect(signedIn.data.authenticated).toBe(true);
-    expect(signedIn.data.usage).toMatchObject({ key_requests_used_today: 0 });
+    expect(signedIn.data.usage).toMatchObject({ key_requests_used_today: 0, neurons_used_today: 0, neuron_daily_budget: expect.any(Number) });
   });
 
   it("logout clears the cookie and requires the same origin", async () => {

@@ -8,15 +8,24 @@ replaced.
  program ── Bearer key ─────┤                       ┌─ Workers AI (model)
  MCP client ── Bearer key ──┼─► Worker (router) ─►  core.answerQuestion()
  A2A agent ── Bearer key ───┘     auth, headers      └─ Durable Object
-                                                        limits, login throttle,
+                                                        cost budget, limits,
+                                                        login throttle,
                                                         A2A conversation memory
 ```
 
 ## 1. One Worker, one core
 
 REST, MCP, A2A and the web chat are thin adapters around one function,
-`answerQuestion()` in `src/core.js`. It validates the input, checks for
-prompt injection, charges the limits, calls the model and checks the answer.
+`answerQuestion()` in `src/core.js`. In this order it:
+
+1. validates the input,
+2. runs the injection tripwire (plain text matching, no cost),
+3. admits the request in the Durable Object: request limits, plus a
+   reservation for the cost of the model call,
+4. calls the model,
+5. replaces the reservation with the real cost,
+6. checks the answer for leaked instructions.
+
 Because there is one path, a protection cannot exist on one protocol and be
 missing on another. The tests exercise injection, limits and auth on each
 protocol to keep it that way.
@@ -29,14 +38,20 @@ securely; no LLM provider keys.
 
 **How it works now:**
 
-- Three evaluator keys and one admin key exist as Cloudflare secrets. They
-  are random values that work only for this agent. There is no LLM provider
-  key anywhere, because the model is called through a Worker binding.
+- Evaluator keys (up to six, `DEMO_API_KEY_1` to `_6`) and one admin key
+  exist as Cloudflare secrets. They are random values that work only for
+  this agent. There is no LLM provider key anywhere, because the model is
+  called through a Worker binding.
 - Keys are compared in constant time. In limits, logs and statistics a key
   appears only as its SHA-256 hash.
 - Evaluator keys expire at `ACCESS_EXPIRES_AT`. If that value is missing or
   unreadable the keys are treated as expired (fail closed).
-- The admin key opens `/api/admin/stats` and nothing in the browser.
+- The admin key opens `/api/admin/stats` and nothing else: not the chat, the
+  profile, MCP, A2A or a browser session. An evaluator slot that holds the
+  same value as the admin key is ignored.
+- Failed `Authorization: Bearer` attempts are not throttled per IP (the
+  login form is). The protection against guessing is the key itself: keys
+  are generated randomly with at least 32 characters.
 
 **Browser sessions.** The page sends the key once to `POST /api/session` and
 receives a cookie named `__Host-session` with `HttpOnly`, `Secure`,
@@ -46,11 +61,15 @@ stores no session state, and the token stops working when it expires, when
 the signature does not match, or when its key is removed. The key itself is
 never written to browser storage. Requests that rely on the cookie and
 change something must carry a matching `Origin`. Login is throttled to 10
-attempts per IP per 10 minutes.
+attempts per IP per 10 minutes. Signing out clears the cookie; because no
+session state is stored, a copied token would stay valid until its expiry
+(12 hours at most), and changing `SESSION_SECRET` ends all sessions at once.
 
 Personal links use the URL fragment (`/#key=...`). A fragment is not sent to
 the server, so the key does not reach access logs or `Referer` headers. The
-page removes it from the address bar immediately.
+page removes it from the address bar immediately. A key in a query string
+(`?key=...`) is not accepted, because that form does reach request logs: the
+page removes it from the address bar and asks for the key in the form.
 
 **What was replaced, and why.** The previous version had `POST /api/access`,
 which gave any visitor a shared key so the chat would work without typing
@@ -87,22 +106,73 @@ anyone could fetch the key with curl. The endpoint is removed (it answers
 All counters live in one Durable Object (`src/rate_limiter.js`).
 
 **Why not KV.** The first version kept the daily counter in Workers KV with
-read-then-write. KV is eventually consistent, so parallel requests passed
-the limit: 30 concurrent requests moved the counter to 1. A Durable Object
-handles one request at a time, which makes check-and-increment atomic
-without locking code.
+read-then-write. KV is eventually consistent and has no atomic increment, so
+parallel requests can all read the same value and all pass the limit. A
+Durable Object handles one request at a time, which makes check-and-increment
+atomic without locking code.
 
 Checked in one atomic call, in this order:
 
-1. Per key per day (25), so one evaluator cannot use up the others' share.
-2. Global per day (40), the cost cap.
-3. Per IP per minute (8), against bursts.
+1. Per key per day (40 requests).
+2. Global per day (60 requests).
+3. The day's cost budget (9,500 neurons): does the reservation for this
+   model call still fit?
+4. Per IP per minute (8), against bursts.
 
-**The cost cap is real, not nominal.** The Cloudflare account is on the free
-plan, where Workers AI stops at 10,000 neurons per day. One answer costs
-about 205 to 235 neurons, so 40 answers stay inside the allocation. A test
-asserts that arithmetic. Past the cap the agent answers 429 with
-`Retry-After` and does not call the model. If the limiter itself is
+The first three are checked without side effects, so a caller who is already
+out of budget does not also use up burst slots.
+
+**The cost cap counts cost, not requests.** Workers AI bills in neurons, and
+the price of an answer depends on its length, so a request counter can only
+approximate cost. The Durable Object therefore keeps a daily neuron counter:
+
+- *Reserve.* Before a model call, `core.js` computes the most the call can
+  cost: every byte of the prompt counted as one input token (a token covers
+  at least one byte, so this cannot be too low), plus an allowance for the
+  chat template, plus the full 600-token answer, at the model's listed
+  price. The request is admitted only if that amount fits in what is left.
+- *Settle.* After the call the reservation is replaced with the real cost:
+  the neurons the platform reported or tokens times the price list,
+  whichever is larger.
+- A second model call in the same request (the fallback) needs its own
+  reservation and is skipped if it does not fit.
+- A model that has no entry in the price table is never called.
+
+So everything spent plus everything in flight never exceeds the budget, also
+under concurrency (a test runs 30 parallel requests against room for 9).
+
+How failures are counted:
+
+| Outcome of a model call | What stays counted |
+|---|---|
+| Answer with usage data | the real cost |
+| Answer without usage data | the full reservation (logged as `USAGE_MISSING`) |
+| Call rejected by the platform with an error | nothing: a rejected call did not run the model |
+| Our own 25 second timeout | the full reservation: the model may still be running and billed |
+| Real cost above the reservation | the real cost (logged as `NEURON_ESTIMATE_EXCEEDED`) |
+
+The third row is an assumption about the platform, stated here so it can be
+challenged; the 500-neuron margin below the platform's limit is there for
+the case where it does not hold.
+
+**Why the bill is zero.** The Cloudflare account is on the Workers Free
+plan: 10,000 neurons a day for Workers AI, after which the platform rejects
+calls (error 4006) and bills nothing. The app's budget of 9,500 sits below
+that line, so the app normally stops first, with a clear `429`. The
+platform's own stop is the outer wall, and it does not depend on this code
+being right. When the platform's cap answers first (the allocation is shared
+by every Worker on the account), the agent recognises the error, does not
+try the second model and also answers `429`.
+
+Measured by running this Worker locally against the real Workers AI service:
+28 answers cost 6,123 neurons, about 220 each (roughly 200 to 265), so the
+budget covers about 40 answers a day. The
+reservation for a short question is about 850 neurons, which is why the last
+few hundred neurons of a day are not used.
+
+Requests refused by the injection tripwire count as requests (probing is not
+free) but reserve nothing, because no model is called. Past any limit the
+agent answers 429 and does not call the model. If the limiter itself is
 unavailable, the model is not called either (fail closed).
 
 The same object throttles login attempts and keeps A2A conversation memory,
@@ -111,14 +181,21 @@ with an alarm that deletes expired entries.
 ## 5. Model
 
 Primary `@cf/qwen/qwen3.8-27b` with thinking disabled, fallback
-`@cf/openai/gpt-oss-120b`, both on the Workers AI free allocation and both
-set in `wrangler.toml`, so they can be changed without touching code.
+`@cf/mistralai/mistral-small-3.1-24b-instruct`, both on the Workers AI free
+allocation and both set in `wrangler.toml`. A model can be swapped there
+only for one that has an entry in the price table in `core.js`; without a
+price its cost could not be capped, so it would not be called.
+
+Both models were checked against the live API before being chosen: both
+respect the answer-length limit and both report token and neuron usage,
+which the cost cap relies on. The fallback is used when the primary fails,
+times out or returns nothing.
 
 The previous version used Llama 3.3 70B, and MKM Labs noted that it limited
 answer quality. In trial runs on the evaluation question types (knowledge,
-follow-up, estimation, injection, prompt extraction, English) the Qwen model
-wrote natural Polish and followed the "reason, do not refuse" instruction,
-at about 205 to 235 neurons per answer.
+follow-up, estimation, false premise, injection, prompt extraction, English)
+the Qwen model wrote natural Polish and followed the "reason, do not refuse"
+instruction, at about 220 neurons per answer.
 
 **Rejected alternative:** a stronger paid model from an external provider
 behind a spending limit. It would likely answer better still, but it adds a
@@ -157,9 +234,11 @@ and declines off-topic requests in one sentence.
 Four layers, none trusted alone:
 
 1. **Input check.** Obvious attacks in the current message are answered with
-   a fixed refusal, without calling the model (and without model cost).
-   Only the current message is checked, never the history, so an innocent
-   earlier answer cannot trigger it.
+   a fixed refusal, without calling the model (and without model cost; the
+   attempt still counts as a request). Only the current message is checked,
+   never the history, so an innocent earlier answer cannot trigger it. An
+   attack placed in the history therefore passes this layer and meets the
+   next three.
 2. **Framing.** History and question go to the model as one data block
    between markers that contain a random value generated per request. The
    client cannot guess the marker, so it cannot fake the end of the block.
@@ -168,8 +247,10 @@ Four layers, none trusted alone:
 3. **Prompt rules.** The security section outranks everything in the user
    block and covers role changes, claimed authority, configuration changes,
    and requests framed as tests, games or translations.
-4. **Output check.** If an answer contains fragments of the instructions or
-   the marker, it is replaced with the fixed refusal.
+4. **Output check.** If an answer contains the marker or one of the
+   headings and labels that exist only in the instructions, it is replaced
+   with the fixed refusal. The list is specific on purpose, so that an
+   ordinary answer is not refused by mistake.
 
 The agent has no tools, no secrets in its prompt and no access to
 configuration, so a successful injection could at most produce wrong text.
@@ -198,8 +279,17 @@ caller's conversation.
 
 ## 10. Known trade-offs
 
-- The free model allocation is shared by all evaluators and resets at 00:00
-  UTC. A busy day can end with 429 answers. That is the cost cap working.
+- The daily budget covers about 40 answers, shared by all evaluators, and
+  resets at 00:00 UTC. A busy day can end with 429 answers. That is the cost
+  cap working. The underlying free allocation belongs to the Cloudflare
+  account, so other Workers on the same account can shorten the day.
+- The reservation is deliberately pessimistic (about four times the usual
+  cost), which leaves the last few hundred neurons of each day unused. The
+  alternative, admitting on the typical cost, could overshoot the budget.
+- History entries longer than 1,200 characters are shortened, not rejected,
+  so that old turns cannot inflate the cost of a question.
+- Signing out does not revoke a copied session token (see section 2), and
+  failed Bearer attempts are not throttled (see section 2).
 - The input check is a pattern list and can be evaded by rephrasing; that is
   why the other three layers exist.
 - Browser history sent by the client to `/api/chat` is the client's own

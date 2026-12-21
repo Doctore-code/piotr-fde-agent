@@ -69,6 +69,8 @@ async function handleAdminStats(request, env) {
         daily_limit: stats.globalLimit,
         per_key_daily_limit: stats.keyLimit,
         per_key_counts: stats.perKey,
+        neurons_used_today: Math.ceil(stats.neuronsUsed),
+        neuron_daily_budget: stats.neuronBudget,
       },
     });
   } catch {
@@ -135,6 +137,8 @@ async function handleSessionStatus(request, env) {
       key_daily_limit: stats.keyLimit,
       requests_used_today: stats.globalCount,
       daily_limit: stats.globalLimit,
+      neurons_used_today: Math.ceil(stats.neuronsUsed),
+      neuron_daily_budget: stats.neuronBudget,
     };
   } catch {
     usage = null;

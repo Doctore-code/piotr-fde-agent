@@ -1,6 +1,15 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { checkAndIncrementBudget, getBudgetStats, registerLoginAttempt, getContext, appendContext } from "../src/limiter_client.js";
 import {
+  checkAndIncrementBudget,
+  getBudgetStats,
+  reserveNeurons,
+  settleNeurons,
+  registerLoginAttempt,
+  getContext,
+  appendContext,
+} from "../src/limiter_client.js";
+import {
+  DAILY_NEURON_BUDGET,
   GLOBAL_DAILY_LIMIT,
   PER_KEY_DAILY_LIMIT,
   IP_BURST_LIMIT,
@@ -17,11 +26,96 @@ afterEach(() => vi.useRealTimers());
 // Spreads requests over many IPs so only the limit under test can trigger.
 const hit = (env, keyId, i) => checkAndIncrementBudget(env, keyId, `10.0.${Math.floor(i / 5)}.${i % 5}`);
 
-describe("daily limits", () => {
-  it("stays inside the Workers AI free allocation (10,000 neurons at about 235 per answer)", () => {
-    expect(GLOBAL_DAILY_LIMIT * 235).toBeLessThanOrEqual(10_000);
+describe("daily neuron budget (the cost cap)", () => {
+  const today = () => new Date().toISOString().slice(0, 10);
+  const admit = (env, i, neurons) => checkAndIncrementBudget(env, `key-${i}`, `10.1.${Math.floor(i / 5)}.${i % 5}`, neurons);
+
+  it("stays below the Workers AI free allocation of 10,000 neurons a day", () => {
+    expect(DAILY_NEURON_BUDGET).toBeLessThan(10_000);
     expect(PER_KEY_DAILY_LIMIT).toBeLessThanOrEqual(GLOBAL_DAILY_LIMIT);
   });
+
+  it("admits a request only if its whole reservation fits, also under concurrency", async () => {
+    const env = createTestEnv();
+    const results = await Promise.all(Array.from({ length: 30 }, (_, i) => admit(env, i, 1000)));
+    const allowed = results.filter((r) => r.allowed);
+    expect(allowed).toHaveLength(Math.floor(DAILY_NEURON_BUDGET / 1000));
+    for (const denied of results.filter((r) => !r.allowed)) expect(denied).toMatchObject({ reason: "neuron_budget", neuronBudget: DAILY_NEURON_BUDGET });
+    const stats = await getBudgetStats(env);
+    expect(stats.neuronsUsed).toBe(allowed.length * 1000);
+    expect(stats.neuronsUsed).toBeLessThanOrEqual(DAILY_NEURON_BUDGET);
+    expect(stats.globalCount).toBe(allowed.length);
+  });
+
+  it("a denied reservation spends nothing: no request, no burst slot, no neurons", async () => {
+    const env = createTestEnv();
+    const denied = await checkAndIncrementBudget(env, "key-a", "5.5.5.5", DAILY_NEURON_BUDGET + 1);
+    expect(denied).toMatchObject({ allowed: false, reason: "neuron_budget", globalCount: 0, keyCount: 0, neuronsUsed: 0 });
+    for (let i = 0; i < IP_BURST_LIMIT; i++) expect((await checkAndIncrementBudget(env, "key-a", "5.5.5.5", 10)).allowed).toBe(true);
+  });
+
+  it("settling replaces the reservation with the real cost", async () => {
+    const env = createTestEnv();
+    const admitted = await admit(env, 1, 1000);
+    expect(admitted).toMatchObject({ allowed: true, neuronsUsed: 1000, date: today() });
+    const settled = await settleNeurons(env, { date: admitted.date, reserved: 1000, actual: 207.36 });
+    expect(settled.neuronsUsed).toBeCloseTo(207.36, 6);
+    expect((await getBudgetStats(env)).neuronsUsed).toBeCloseTo(207.36, 6);
+    expect((await env.RATE_LIMITER.storage.get("state")).neurons).toBeCloseTo(207.36, 6);
+  });
+
+  it("a cost above the reservation is still charged in full, and logged", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const env = createTestEnv();
+    const admitted = await admit(env, 1, 100);
+    await settleNeurons(env, { date: admitted.date, reserved: 100, actual: 250 });
+    expect((await getBudgetStats(env)).neuronsUsed).toBe(250);
+    expect(log.mock.calls.flat().some((line) => String(line).startsWith("NEURON_ESTIMATE_EXCEEDED"))).toBe(true);
+    log.mockRestore();
+  });
+
+  it("settling can never push the counter below zero", async () => {
+    const env = createTestEnv();
+    await settleNeurons(env, { date: today(), reserved: 5000, actual: 0 });
+    expect((await getBudgetStats(env)).neuronsUsed).toBe(0);
+  });
+
+  it("an answer that started before midnight UTC is charged to the new day, without the old reservation", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T23:59:58Z"));
+    const env = createTestEnv();
+    const admitted = await admit(env, 1, 1000);
+    vi.setSystemTime(new Date("2026-12-22T00:00:03Z"));
+    await settleNeurons(env, { date: admitted.date, reserved: 1000, actual: 210 });
+    expect(await getBudgetStats(env)).toMatchObject({ date: "2026-12-22", neuronsUsed: 210, globalCount: 0 });
+  });
+
+  it("reserves separately for a second model call, and refuses when it does not fit", async () => {
+    const env = createTestEnv();
+    expect(await reserveNeurons(env, 600)).toMatchObject({ allowed: true, neuronsUsed: 600, date: today() });
+    expect(await reserveNeurons(env, DAILY_NEURON_BUDGET - 599)).toMatchObject({ allowed: false, reason: "neuron_budget", neuronsUsed: 600 });
+    expect(await reserveNeurons(env, DAILY_NEURON_BUDGET - 600)).toMatchObject({ allowed: true, neuronsUsed: DAILY_NEURON_BUDGET });
+    expect((await getBudgetStats(env)).globalCount).toBe(0);
+  });
+
+  it("resets with the request counters on a new UTC day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T23:00:00Z"));
+    const env = createTestEnv();
+    await admit(env, 1, DAILY_NEURON_BUDGET);
+    expect((await admit(env, 2, 1)).allowed).toBe(false);
+    vi.setSystemTime(new Date("2026-12-22T00:00:05Z"));
+    expect(await admit(env, 2, 1)).toMatchObject({ allowed: true, neuronsUsed: 1, globalCount: 1 });
+  });
+
+  it("reports the counter and the budget in the statistics", async () => {
+    const env = createTestEnv();
+    await admit(env, 1, 300);
+    expect(await getBudgetStats(env)).toMatchObject({ neuronsUsed: 300, neuronBudget: DAILY_NEURON_BUDGET, globalCount: 1, globalLimit: GLOBAL_DAILY_LIMIT, keyLimit: PER_KEY_DAILY_LIMIT });
+  });
+});
+
+describe("daily limits", () => {
 
   it("enforces the per-key limit and leaves other keys untouched", async () => {
     const env = createTestEnv();
@@ -158,10 +252,42 @@ describe("robustness", () => {
     expect(await env.RATE_LIMITER.storage.get("state")).not.toHaveProperty("accessIssueWindows");
   });
 
+  it("loads state written before the neuron counter existed as zero neurons used", async () => {
+    const env = createTestEnv();
+    await env.RATE_LIMITER.storage.put("state", { date: new Date().toISOString().slice(0, 10), globalCount: 3, perKey: { "key-a": 3 } });
+    expect((await getBudgetStats(env)).neuronsUsed).toBe(0);
+    expect(await checkAndIncrementBudget(env, "key-a", "10.0.0.1", 500)).toMatchObject({ allowed: true, neuronsUsed: 500, globalCount: 4 });
+  });
+
   it("answers 400 to unknown actions and malformed payloads", async () => {
     const env = createTestEnv();
     const stub = env.RATE_LIMITER.get("x");
-    expect((await stub.fetch("https://rate-limiter/internal", { method: "POST", body: JSON.stringify({ action: "nope" }) })).status).toBe(400);
-    expect((await stub.fetch("https://rate-limiter/internal", { method: "POST", body: "not json" })).status).toBe(400);
+    const post = (body) => stub.fetch("https://rate-limiter/internal", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
+    expect((await post({ action: "nope" })).status).toBe(400);
+    expect((await post({ action: "constructor" })).status).toBe(400);
+    expect((await post("not json")).status).toBe(400);
+    expect((await post("null")).status).toBe(400);
+  });
+
+  it("rejects payloads that could corrupt the counters", async () => {
+    const env = createTestEnv();
+    const stub = env.RATE_LIMITER.get("x");
+    const post = (body) => stub.fetch("https://rate-limiter/internal", { method: "POST", body: JSON.stringify(body) });
+    const date = new Date().toISOString().slice(0, 10);
+    for (const bad of [
+      { action: "check_and_increment", ip: "1.1.1.1" },
+      { action: "check_and_increment", keyId: "key-a", ip: "1.1.1.1", reserveNeurons: -5 },
+      { action: "check_and_increment", keyId: "key-a", ip: "1.1.1.1", reserveNeurons: "100" },
+      { action: "reserve_neurons", amount: 0 },
+      { action: "reserve_neurons", amount: -100 },
+      { action: "reserve_neurons", amount: null },
+      { action: "settle_neurons", date, reserved: 100, actual: -1 },
+      { action: "settle_neurons", date, reserved: -100, actual: 1 },
+      { action: "settle_neurons", date, reserved: 100 },
+      { action: "settle_neurons", reserved: 100, actual: 1 },
+    ]) {
+      expect((await post(bad)).status, JSON.stringify(bad)).toBe(400);
+    }
+    expect(await getBudgetStats(env)).toMatchObject({ neuronsUsed: 0, globalCount: 0 });
   });
 });

@@ -67,6 +67,10 @@ export function createAssetsBinding() {
   };
 }
 
+// What Workers AI reports for a typical answer (measured on the live models):
+// about 4,500 prompt tokens and 80 answer tokens.
+export const MOCK_USAGE = { prompt_tokens: 4500, completion_tokens: 80, total_tokens: 4580, neurons: 207.36 };
+
 export function createTestEnv(overrides = {}) {
   return {
     ADMIN_API_KEY: "test-admin-key",
@@ -74,7 +78,8 @@ export function createTestEnv(overrides = {}) {
     DEMO_API_KEY_2: "test-demo-key-2",
     DEMO_API_KEY_3: "test-demo-key-3",
     SESSION_SECRET: "test-session-secret-0123456789abcdef-0123456789",
-    AI: { run: vi.fn(async () => ({ choices: [{ message: { content: "MOCK_REPLY" } }] })) },
+    ACCESS_EXPIRES_AT: "2099-01-01T00:00:00Z",
+    AI: { run: vi.fn(async () => ({ choices: [{ message: { content: "MOCK_REPLY" } }], usage: MOCK_USAGE })) },
     RATE_LIMITER: createRateLimiterBinding(),
     ASSETS: createAssetsBinding(),
     ...overrides,

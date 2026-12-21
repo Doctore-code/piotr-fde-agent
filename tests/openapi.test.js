@@ -30,6 +30,12 @@ describe("OpenAPI document", () => {
     }
   });
 
+  it("documents the usage counters every answer carries, including the cost budget", () => {
+    expect(Object.keys(doc.components.schemas.Usage.properties)).toEqual(
+      expect.arrayContaining(["requests_used_today", "daily_limit", "key_requests_used_today", "key_daily_limit", "neurons_used_today", "neuron_daily_budget"])
+    );
+  });
+
   it("does not document the removed key-issuing endpoint or any secret value", () => {
     expect(doc.paths).not.toHaveProperty("/api/access");
     expect(OPENAPI_YAML).not.toMatch(/DEMO_API_KEY|ADMIN_API_KEY|SESSION_SECRET/);
