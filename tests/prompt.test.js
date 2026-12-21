@@ -9,6 +9,10 @@ describe("knowledge base", () => {
     for (const project of ["FitMonika", "Anabolik", "ReplyMate", "Novvelio"]) expect(kb).toContain(project);
     expect(kb).toMatch(/Najtrudniejsza część/);
     expect(kb).toMatch(/Punkty odniesienia do szacowania/);
+    // Build times as Piotr states them: a weekend for each finished app, much longer for the two unfinished systems.
+    expect(kb).toMatch(/każda powstała w jeden weekend/);
+    expect(kb).toMatch(/ReplyMate i Novvelio zajmują mu dużo więcej czasu i nadal są w budowie/);
+    expect(kb).not.toMatch(/zajęła ok\. miesiąca|ok\. miesiąc pracy/);
   });
 
   it("states the limitations plainly and does not present unfinished projects as finished", () => {
@@ -29,6 +33,10 @@ describe("knowledge base", () => {
     expect(STRUCTURED_PROFILE.recruitment).toEqual(expect.objectContaining({ motivation: expect.any(String), salary_expectations: expect.any(String), work_mode: expect.any(String), availability: expect.any(String) }));
     expect(STRUCTURED_PROFILE.location).toContain("Manchester");
     expect(STRUCTURED_PROFILE.limitations.length).toBeGreaterThanOrEqual(3);
+    const buildTime = Object.fromEntries(STRUCTURED_PROFILE.projects.map((project) => [project.name, project.build_time]));
+    expect(buildTime.FitMonika).toBe("one weekend");
+    expect(buildTime.Anabolik).toBe("one weekend");
+    for (const name of ["ReplyMate", "Novvelio"]) expect(buildTime[name]).toMatch(/much longer than a weekend/);
   });
 });
 

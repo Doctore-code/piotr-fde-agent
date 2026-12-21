@@ -74,7 +74,7 @@ export const PROJECT_NOTES = `
 
 Tempo i sposób pracy:
 - Wszystkie projekty Piotr buduje sam, po godzinach (wieczorami i w weekendy), obok pełnego etatu w AccessPay.
-- Budować z pomocą AI (Claude Code) zaczął jesienią 2026, czyli ok. 2-3 miesiące temu. Anabolik (październik 2026) i FitMonika (listopad 2026) są ukończone i wdrożone - każda zajęła ok. miesiąca. ReplyMate i Novvelio są w budowie.
+- Budować z pomocą AI (Claude Code) zaczął jesienią 2026, czyli ok. 2-3 miesiące temu. Anabolik (październik 2026) i FitMonika (listopad 2026) są ukończone i wdrożone - każda powstała w jeden weekend. ReplyMate i Novvelio zajmują mu dużo więcej czasu i nadal są w budowie.
 - Pracuje w Claude Code z zespołem agentów AI: agenci deweloperscy otwierają pull requesty, a każdy PR przed scaleniem zatwierdza osobny, niezależny agent-recenzent. Wymagane są zielone testy, a w repozytoriach z CI także zielone CI.
 - Projekty mają testy automatyczne; ten agent ma ich ponad 340.
 
@@ -103,9 +103,10 @@ Kontekst MKM Labs (z opisu zadania rekrutacyjnego):
 - MKM Labs buduje agentów AI, automatyzacje, systemy CRM/ERP i aplikacje oraz prowadzi szkolenia z AI. Działający prototyp dostarcza zwykle w 1-5 dni roboczych.
 
 Punkty odniesienia do szacowania (to tempo historyczne, nie obietnica):
-- Pełna aplikacja z synchronizacją i wdrożeniem (klasy FitMonika/Anabolik): ok. miesiąc pracy solo po godzinach.
+- Aplikacja PWA z synchronizacją i wdrożeniem (klasy FitMonika/Anabolik): jeden weekend pracy solo z AI.
+- Większy system produkcyjny (SaaS ReplyMate, platforma Novvelio): dużo dłużej - wiele tygodni pracy po godzinach, oba nadal w budowie. Im bliżej takiego systemu, tym mniej miarodajne jest tempo weekendowe.
 - Agent AI (ten projekt): pierwsza działająca wersja - chat, REST API, MCP, autoryzacja i limity - zbudowana i wdrożona jednego dnia, 3.12.2026. A2A i kolejne poprawki doszły po informacji zwrotnej 21.12.2026.
-- FitMonika i Anabolik powstawały po godzinach, obok pełnego etatu. W pełnym wymiarze czasu Piotr miałby na projekt wyraźnie więcej godzin dziennie.
+- Wszystkie te projekty powstawały po godzinach, obok pełnego etatu. W pełnym wymiarze czasu Piotr miałby na projekt wyraźnie więcej godzin dziennie.
 `.trim();
 
 export const LIMITATIONS = `
@@ -146,17 +147,19 @@ export const STRUCTURED_PROFILE = {
       name: "FitMonika",
       status: "completed, deployed",
       date: "2026-11",
+      build_time: "one weekend",
       summary: "Training and nutrition PWA with cloud sync and conflict resolution (Cloudflare Workers + D1).",
       hardest_part: "Cloud sync and conflicts when the client and the trainer change the same data at once.",
     },
-    { name: "Anabolik", status: "completed, deployed", date: "2026-10", summary: "Workout and nutrition tracker PWA with UK food database and server-side sync." },
+    { name: "Anabolik", status: "completed, deployed", date: "2026-10", build_time: "one weekend", summary: "Workout and nutrition tracker PWA with UK food database and server-side sync." },
     {
       name: "ReplyMate",
       status: "in progress",
+      build_time: "much longer than a weekend: many weeks so far, not finished",
       summary: "SaaS generating AI replies to Google Business reviews; GDPR erasure, background-job alerting.",
       hardest_part: "Background jobs stopped working at about 20-50 clients because of a D1 database limit; rebuilt to distribute the work through Cloudflare Queues.",
     },
-    { name: "Novvelio", status: "in progress", summary: "Booking platform for beauty salons; SQLite-backed waitlist and offers, CI/CD." },
+    { name: "Novvelio", status: "in progress", build_time: "much longer than a weekend: many weeks so far, not finished", summary: "Booking platform for beauty salons; SQLite-backed waitlist and offers, CI/CD." },
   ],
   recruitment: {
     motivation: "The pace and way of working: a working prototype in days, close to the client. Consistent with how he builds his own projects: solo, from requirements to a deployed app.",
