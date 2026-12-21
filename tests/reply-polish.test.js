@@ -80,9 +80,108 @@ describe("a closing offer of further help", () => {
     }
   });
 
+  it('keeps a last sentence that starts with "Mogę też..." and carries a fact', () => {
+    const before = "Piotr pracuje w QA od ponad siedmiu lat.";
+    for (const fact of [
+      "Mogę też dodać, że zbudował FitMonikę w weekend.",
+      "Mogę jeszcze powiedzieć, że oba projekty powstały w jeden weekend.",
+      "Mogę również potwierdzić, że pracuje zdalnie z UK.",
+      "Mogę także wskazać najtrudniejszą część: synchronizację danych.",
+      "Mogę też opisać, że ReplyMate jest nadal w budowie.",
+    ]) {
+      expect(stripTrailingOffer(`${before} ${fact}`), fact).toBe(`${before} ${fact}`);
+    }
+  });
+
+  it('still removes "Mogę też..." when it only offers more', () => {
+    const before = "Piotr pracuje w QA od ponad siedmiu lat.";
+    for (const offer of [
+      "Mogę też opowiedzieć o ReplyMate.",
+      "Mogę również pomóc w innych pytaniach.",
+      "Mogę też podać więcej szczegółów.",
+      "Mogę jeszcze rozwinąć wątek Novvelio.",
+      "Mogę jeszcze coś dodać?",
+      "Mogę opowiedzieć więcej o jego projektach.",
+    ]) {
+      expect(stripTrailingOffer(`${before} ${offer}`), offer).toBe(before);
+    }
+  });
+
+  it('keeps a closing "Jeśli..." or "If you..." sentence that is a conclusion about Piotr', () => {
+    const pl = "Piotr ma ponad siedem lat w QA.";
+    for (const conclusion of [
+      "Jeśli potrzebujecie kogoś, kto szybko dowozi i chce się więcej nauczyć, będzie dobrym wyborem.",
+      "Jeśli chcecie osoby, która zna szczegóły wdrożeń u klienta, to jest jego słabsza strona.",
+      "Jeśli potrzebujecie kogoś na miejscu, chętnie przyjeżdżałby do Polski na ważne spotkania.",
+      "Jeśli potrzebujecie osoby, która może pomóc klientom od pierwszego dnia, Piotr jeszcze tego nie robił.",
+    ]) {
+      expect(stripTrailingOffer(`${pl} ${conclusion}`), conclusion).toBe(`${pl} ${conclusion}`);
+    }
+
+    const en = "Piotr has over seven years in QA.";
+    for (const conclusion of [
+      "If you need someone who can help customers from day one, he is not there yet.",
+      "If you want someone who learns fast and ships more than he promises, he fits.",
+      "If you have a client with hard questions about payments, he knows that domain.",
+      "If you need more enterprise experience, that is the main risk.",
+      "If you would like a person who is happy to learn on the job, Piotr is a good choice.",
+    ]) {
+      expect(stripTrailingOffer(`${en} ${conclusion}`), conclusion).toBe(`${en} ${conclusion}`);
+    }
+  });
+
+  it('still removes a closing "Jeśli..." or "If you..." sentence that offers more', () => {
+    const pl = "Piotr ma ponad siedem lat w QA.";
+    for (const offer of [
+      "Jeśli masz dodatkowe pytania, chętnie odpowiem.",
+      "Jeśli chcesz poznać szczegóły, daj znać.",
+      "Jeśli chcecie wiedzieć więcej, pytajcie śmiało.",
+      "Jeśli chcesz, mogę opisać ReplyMate dokładniej.",
+      "Jeśli potrzebujesz więcej szczegółów, podam je.",
+      "Jeśli macie pytania, jestem do dyspozycji.",
+    ]) {
+      expect(stripTrailingOffer(`${pl} ${offer}`), offer).toBe(pl);
+    }
+
+    const en = "Piotr has over seven years in QA.";
+    for (const offer of [
+      "If you have any other questions, I'm happy to help.",
+      "If you need more detail, just ask.",
+      "If you'd like more details, let me know.",
+      "If you want, I can go into more detail.",
+      "If you have questions about his projects, feel free to ask.",
+      "If you would like to know more, I'd be glad to explain.",
+    ]) {
+      expect(stripTrailingOffer(`${en} ${offer}`), offer).toBe(en);
+    }
+  });
+
   it("never empties a reply", () => {
     expect(stripTrailingOffer("Czy chciałbyś dowiedzieć się więcej?")).toBe("Czy chciałbyś dowiedzieć się więcej?");
     expect(stripTrailingOffer("Would you like to know more?")).toBe("Would you like to know more?");
+  });
+});
+
+describe("a reply with a very long run of punctuation", () => {
+  // The search for sentence ends used to take time that grew with the square
+  // of the run: 10,000 exclamation marks took about 400 ms, 80,000 about 25 s.
+  it("is handled in time that grows with its length, not with its square", () => {
+    const run = "!".repeat(80_000);
+    const started = performance.now();
+    expect(dropUnfinishedTail(`Gotowe. ${run}x`)).toBe("Gotowe.");
+    expect(stripTrailingOffer(`Gotowe. ${run}x`)).toBe(`Gotowe. ${run}x`);
+    expect(polishReply(`Gotowe. ${"...)".repeat(20_000)}x`, { truncated: true })).toBe("Gotowe.");
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it("still ends a sentence at the end of the run", () => {
+    expect(dropUnfinishedTail("Naprawdę?! Tak... Ale to jeszcze nie kon")).toBe("Naprawdę?! Tak...");
+    expect(dropUnfinishedTail('Powiedział "dość!!!" I wyszedł bez sło')).toBe('Powiedział "dość!!!"');
+  });
+
+  it("does not take an abbreviation far from the stop for one next to it", () => {
+    expect(dropUnfinishedTail("Limity, np. dzienne, są trzy. Budżet to ok. 9500 neuro")).toBe("Limity, np. dzienne, są trzy.");
+    expect(dropUnfinishedTail("Odpowiedź brzmi: ok. Reszta jest w bud")).toBe("Odpowiedź brzmi: ok. Reszta jest w bud");
   });
 });
 
