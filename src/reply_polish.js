@@ -14,6 +14,9 @@
 
 // A full stop after one of these does not end a sentence ("ok. 20-50", "np. kolejki").
 const ABBREVIATION_BEFORE_STOP = /(?:^|[\s(„"'])(?:np|ok|tj|tzw|tzn|wg|ul|dr|inż|mgr|vs|approx|m\.in|e\.g|i\.e|m)$/iu;
+// Longer than the longest entry above plus the character in front of it, so a
+// slice of this length can never be mistaken for an abbreviation at the start.
+const LONGEST_ABBREVIATION_CONTEXT = 12;
 const CLOSERS = String.raw`(?:["'”»)\]]|\*\*)*`;
 const ENDS_WITH_FULL_SENTENCE = new RegExp(String.raw`[.!?…]${CLOSERS}$`, "u");
 const LIST_MARKER = /^(?:[-*•]|\d{1,2}[.)])\s+/;
@@ -25,13 +28,18 @@ const LIST_MARKER = /^(?:[-*•]|\d{1,2}[.)])\s+/;
  */
 function sentenceEndsInside(text) {
   const ends = [];
-  const candidate = new RegExp(String.raw`([.!?…]+)${CLOSERS}(?=\s)`, "gu");
+  // A run of marks ("?!", "...") is tried once, from its first mark. Without
+  // the look-behind every mark of a long run is a new start, and the time
+  // grows with the square of the run.
+  const candidate = new RegExp(String.raw`(?<![.!?…])([.!?…]+)${CLOSERS}(?=\s)`, "gu");
   for (const match of text.matchAll(candidate)) {
     const end = match.index + match[0].length;
     if (/^\.+$/.test(match[1])) {
       const next = text.slice(end).trimStart()[0] || "";
       if (/\p{Ll}/u.test(next)) continue;
-      if (match[1] === "." && ABBREVIATION_BEFORE_STOP.test(text.slice(0, match.index))) continue;
+      // Only the few characters before the stop can hold an abbreviation.
+      const before = text.slice(Math.max(0, match.index - LONGEST_ABBREVIATION_CONTEXT), match.index);
+      if (match[1] === "." && ABBREVIATION_BEFORE_STOP.test(before)) continue;
     }
     ends.push(end);
   }
@@ -64,15 +72,27 @@ export function dropUnfinishedTail(text) {
   return dropDanglingHeading(kept) || text;
 }
 
+// "Jeśli potrzebujecie kogoś, kto szybko dowozi, będzie dobrym wyborem." and
+// "If you need someone who can help customers from day one, he is not there
+// yet." are conclusions about Piotr. A conditional sentence is an offer only
+// when it also holds what the agent will do or what the reader should do:
+// "chętnie odpowiem", "daj znać", "I can...", "let me know", "just ask".
+const PL_OFFER_ACTION = String.raw`(?<!\p{L})(?:daj(?:cie)?\s+znać|(?:za|do)?pytaj(?:cie)?|napisz(?:cie)?|odpowiem|pomogę|opowiem|rozwinę|przybliżę|podam|wyjaśnię|opiszę|służę|jestem\s+do\s+dyspozycji|mogę\s+(?:\p{L}+\s+)?(?:opowiedzieć|opisać|rozwinąć|przybliżyć|wyjaśnić|pomóc|odpowiedzieć|podać))(?!\p{L})`;
+const EN_OFFER_ACTION = String.raw`(?:\b(?:let\s+me\s+know|(?:i['’]m|i\s+am|i['’]d\s+be|i\s+would\s+be|i['’]ll\s+be|i\s+will\s+be)\s+(?:happy|glad)|i\s+can|i\s+could|i['’]ll|(?:just|please)\s+ask|feel\s+free|ask\s+(?:me|away)|(?:don['’]t|do\s+not)\s+hesitate)|,\s*(?:happy|glad)\s+to|,\s*ask)\b`;
+
 const OFFER_PATTERNS = [
   // Polish
   /^czy\s+(?:chciał(?:a)?by[śs]|chcesz|chcecie|chcieliby(?:ście)?|mogę|mam|potrzebujesz|potrzebujecie|jest\s+coś)(?!\p{L})/iu,
   /^daj(?:cie)?\s+znać(?!\p{L})/iu,
   /^w\s+razie\s+(?:dodatkowych\s+|dalszych\s+|jakichkolwiek\s+)?pyta[ńn](?!\p{L})/iu,
-  /^jeśli\s+(?:masz|macie|chcesz|chcecie|potrzebujesz|potrzebujecie)(?!\p{L}).*(?:pyta|znać|chętnie|pomo[gc]|więcej|szczegół|rozwin|dopyt)/iu,
+  new RegExp(String.raw`^jeśli\s+(?:masz|macie|chcesz|chcecie|potrzebujesz|potrzebujecie)(?!\p{L}).*${PL_OFFER_ACTION}`, "iu"),
   /^chętnie\s+(?:odpowiem|pomogę|opowiem|rozwinę|przybliżę|podam|wyjaśnię)(?!\p{L})/iu,
-  /^mogę\s+(?:też|również|także|jeszcze)(?!\p{L})/iu,
-  /^mogę\s+(?:opowiedzieć|powiedzieć|podać|napisać)\s+(?:więcej|szczegół)/iu,
+  // "Mogę też dodać, że zbudował FitMonikę w weekend." is an answer, not an
+  // offer. A sentence that opens with "Mogę też..." goes only when its verb
+  // offers more and no ", że ..." clause follows, or when it is a question.
+  /^mogę\s+(?:też|również|także|jeszcze)\s+(?:opowiedzieć|pomóc|rozwinąć|przybliżyć|opisać|wyjaśnić|odpowiedzieć)(?!\p{L})(?!.*,\s*że(?!\p{L}))/iu,
+  /^mogę\s+(?:też|również|także|jeszcze)(?!\p{L}).*\?$/iu,
+  /^mogę\s+(?:(?:też|również|także|jeszcze)\s+)?(?:opowiedzieć|powiedzieć|podać|napisać)\s+(?:więcej|szczegół)/iu,
   /^służę\s+pomocą(?!\p{L})/iu,
   /^będę\s+szczęśliw/iu,
   // English
@@ -80,7 +100,7 @@ const OFFER_PATTERNS = [
   /^do\s+you\s+want\b/i,
   /^(?:please\s+)?let\s+me\s+know\b/i,
   /^feel\s+free\s+to\b/i,
-  /^if\s+you(?:\s+(?:have|need|want|would\s+like)|['’]d\s+like)\b.*\b(?:questions?|let\s+me\s+know|happy|glad|help|ask|details?|more)\b/i,
+  new RegExp(String.raw`^if\s+you(?:\s+(?:have|need|want|would\s+like)|['’]d\s+like)\b.*${EN_OFFER_ACTION}`, "i"),
   /^is\s+there\s+anything\s+else\b/i,
   /^anything\s+else\b/i,
   /^(?:i\s+would|i\s+am|i['’]d|i['’]m)\s+(?:be\s+)?(?:happy|glad)\s+to\b/i,
