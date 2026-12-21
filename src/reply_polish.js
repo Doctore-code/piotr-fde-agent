@@ -78,7 +78,9 @@ export function dropUnfinishedTail(text) {
 // when it also holds what the agent will do or what the reader should do:
 // "chętnie odpowiem", "daj znać", "I can...", "let me know", "just ask".
 const PL_OFFER_ACTION = String.raw`(?<!\p{L})(?:daj(?:cie)?\s+znać|(?:za|do)?pytaj(?:cie)?|napisz(?:cie)?|odpowiem|pomogę|opowiem|rozwinę|przybliżę|podam|wyjaśnię|opiszę|służę|jestem\s+do\s+dyspozycji|mogę\s+(?:\p{L}+\s+)?(?:opowiedzieć|opisać|rozwinąć|przybliżyć|wyjaśnić|pomóc|odpowiedzieć|podać))(?!\p{L})`;
-const EN_OFFER_ACTION = String.raw`(?:\b(?:let\s+me\s+know|(?:i['’]m|i\s+am|i['’]d\s+be|i\s+would\s+be|i['’]ll\s+be|i\s+will\s+be)\s+(?:happy|glad)|i\s+can|i\s+could|i['’]ll|(?:just|please)\s+ask|feel\s+free|ask\s+(?:me|away)|(?:don['’]t|do\s+not)\s+hesitate)|,\s*(?:happy|glad)\s+to|,\s*ask)\b`;
+// "I can say he did it twice." states a fact; "I can share them." offers more.
+const EN_OFFER_VERB = String.raw`(?:help|share|explain|go\s+into|provide|give|elaborate|expand|describe|walk|answer|send|list|cover|dig|(?:tell\s+you|say|add)\s+more|do\s+that)`;
+const EN_OFFER_ACTION = String.raw`(?:\b(?:let\s+me\s+know|(?:i['’]m|i\s+am|i['’]d\s+be|i\s+would\s+be|i['’]ll\s+be|i\s+will\s+be)\s+(?:happy|glad)|(?:i\s+can|i\s+could|i['’]ll|i\s+will)\s+(?:also\s+|gladly\s+|happily\s+)?${EN_OFFER_VERB}|(?:just|please)\s+ask|feel\s+free|ask\s+(?:me|away)|(?:don['’]t|do\s+not)\s+hesitate)|,\s*(?:happy|glad)\s+to|,\s*ask)\b`;
 
 const OFFER_PATTERNS = [
   // Polish
@@ -111,8 +113,23 @@ const OFFER_PATTERNS = [
   /^want\s+me\s+to\b/i,
 ];
 
+// The prompt tells the agent to name the person who has a missing fact:
+// "Piotr odpowie sam: <e-mail>". A sentence that gives an e-mail address, that
+// tells the reader to write to or ask Piotr, or that says Piotr will answer,
+// is part of the reply and never an offer, however it opens. A sentence that
+// only mentions him ("Czy chcesz wiedzieć więcej o projektach Piotra?") is not
+// covered.
+const SENDS_READER_TO_PIOTR = [
+  /@/,
+  /(?<!\p{L})(?:(?:na)?pisz|(?:za|s|do)?pytaj|skontaktuj|odezwij|zwróć|zgłoś|daj)(?:cie)?(?!\p{L})(?:\s+(?:się|znać|bezpośrednio|po\s+prostu|najlepiej|proszę|wtedy|samego|do|z|u))*\s+Piotr/iu,
+  /(?<!\p{L})Piotr\s+(?:\p{L}+\s+)?(?:odpowie|potwierdzi|poda|wyjaśni|doprecyzuje|opowie|ustali|omówi)(?!\p{L})/iu,
+  /\b(?:ask|contact|e-?mail|message|call|reach(?:\s+out\s+to)?|write\s+to|talk\s+to|speak\s+(?:to|with)|check\s+with|get\s+in\s+touch\s+with)\s+(?:Piotr\b(?!['’]s)|him\b)/i,
+  /\b(?:Piotr|he)\s+(?:will|can|would)\s+(?:\w+\s+)?(?:answer|confirm|clarify)\b/i,
+];
+
 const isOffer = (sentence) => {
   const bare = sentence.replace(LIST_MARKER, "").replace(/^\*\*|\*\*$/g, "").trim();
+  if (SENDS_READER_TO_PIOTR.some((pattern) => pattern.test(bare))) return false;
   return OFFER_PATTERNS.some((pattern) => pattern.test(bare));
 };
 

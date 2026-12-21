@@ -156,6 +156,78 @@ describe("a closing offer of further help", () => {
     }
   });
 
+  // The prompt tells the agent to say where the missing fact can be had:
+  // "Piotr odpowie sam: <e-mail>". That sentence is the answer.
+  it("keeps a closing sentence that sends the reader to Piotr", () => {
+    const pl = "Dokładnej daty startu nie mam w swoich danych.";
+    for (const referral of [
+      "Jeśli chcecie poznać datę startu, napiszcie do Piotra: piotr@example.com.",
+      "Jeśli potrzebujecie dokładnej daty, zapytajcie Piotra: piotr@example.com.",
+      "W razie pytań o wynagrodzenie Piotr odpowie sam: piotr@example.com.",
+      "W razie pytań o stawkę Piotr odpowie sam.",
+      "Jeśli chcecie znać dokładną datę, napiszcie bezpośrednio do Piotra.",
+      "Jeśli potrzebujesz tej informacji, skontaktuj się z Piotrem.",
+      "Daj znać Piotrowi, on poda dokładny termin.",
+      "Jeśli chcesz dokładnej daty, napisz na piotr@example.com.",
+    ]) {
+      expect(stripTrailingOffer(`${pl} ${referral}`), referral).toBe(`${pl} ${referral}`);
+    }
+
+    const en = "I do not have his exact start date.";
+    for (const referral of [
+      "If you want the exact start date, please ask Piotr directly: piotr@example.com.",
+      "If you need the exact date, just ask Piotr at piotr@example.com.",
+      "If you need the exact date, just ask him directly.",
+      "Feel free to contact Piotr about it.",
+      "If you have questions about salary, Piotr will answer them himself.",
+      "Feel free to email him at piotr@example.com.",
+      "Please let me know if that is not enough; Piotr can confirm the date himself.",
+    ]) {
+      expect(stripTrailingOffer(`${en} ${referral}`), referral).toBe(`${en} ${referral}`);
+    }
+  });
+
+  it("still removes an offer that only mentions Piotr", () => {
+    const pl = "Piotr ma ponad siedem lat w QA.";
+    for (const offer of [
+      "Czy chcesz dowiedzieć się więcej o projektach Piotra?",
+      "Czy chciałbyś, żebym opisał doświadczenie Piotra dokładniej?",
+      "Jeśli chcesz wiedzieć więcej o Piotrze, daj znać.",
+      "Chętnie opowiem więcej o Piotrze.",
+    ]) {
+      expect(stripTrailingOffer(`${pl} ${offer}`), offer).toBe(pl);
+    }
+
+    const en = "Piotr has over seven years in QA.";
+    for (const offer of [
+      "Would you like to know more about Piotr's projects?",
+      "If you have more questions about Piotr, let me know.",
+      "Let me know if you want more detail about his work.",
+    ]) {
+      expect(stripTrailingOffer(`${en} ${offer}`), offer).toBe(en);
+    }
+  });
+
+  it('keeps "If you ..., I can say ..." when it states a fact, and removes it when it offers more', () => {
+    const en = "Piotr has over seven years in QA.";
+    for (const fact of [
+      "If you need someone who can ship fast, I can say he did it twice.",
+      "If you want a short version, I can tell you that he built both apps in one weekend.",
+      "If you need proof of pace, I can add that both apps went live.",
+    ]) {
+      expect(stripTrailingOffer(`${en} ${fact}`), fact).toBe(`${en} ${fact}`);
+    }
+    for (const offer of [
+      "If you need the numbers, I can share them.",
+      "If you want, I can tell you more about ReplyMate.",
+      "If you'd like, I can also explain how the agent is secured.",
+      "If you need details, I'll provide them.",
+      "If you want, I could walk you through the architecture.",
+    ]) {
+      expect(stripTrailingOffer(`${en} ${offer}`), offer).toBe(en);
+    }
+  });
+
   it("never empties a reply", () => {
     expect(stripTrailingOffer("Czy chciałbyś dowiedzieć się więcej?")).toBe("Czy chciałbyś dowiedzieć się więcej?");
     expect(stripTrailingOffer("Would you like to know more?")).toBe("Would you like to know more?");
@@ -171,6 +243,15 @@ describe("a reply with a very long run of punctuation", () => {
     expect(dropUnfinishedTail(`Gotowe. ${run}x`)).toBe("Gotowe.");
     expect(stripTrailingOffer(`Gotowe. ${run}x`)).toBe(`Gotowe. ${run}x`);
     expect(polishReply(`Gotowe. ${"...)".repeat(20_000)}x`, { truncated: true })).toBe("Gotowe.");
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  it("checks a very long last sentence for an offer or a referral in bounded time", () => {
+    const started = performance.now();
+    for (const filler of ["ask ", "zapytaj się ", "Piotr will ", "If you have i can ", "reach                    "]) {
+      const text = `Gotowe. If you have ${filler.repeat(8_000)}x`;
+      expect(stripTrailingOffer(text)).toBe(text);
+    }
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 
