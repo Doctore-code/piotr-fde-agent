@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { requireAuth, timingSafeEqual } from "../src/auth.js";
+import { requireAuth, timingSafeEqual, issueAccessKey } from "../src/auth.js";
 import { createTestEnv, makeRequest, authHeader } from "./helpers.js";
 
 describe("requireAuth", () => {
@@ -46,6 +46,33 @@ describe("requireAuth", () => {
     const env = createTestEnv();
     const req = makeRequest("https://x/api/admin/stats", { headers: authHeader(env.ADMIN_API_KEY) });
     const result = await requireAuth(req, env, { adminOnly: true });
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe("issueAccessKey", () => {
+  it("hands out one of the real demo keys, no manual pasting required", async () => {
+    const env = createTestEnv();
+    const result = await issueAccessKey(env, "1.2.3.4");
+    expect(result.ok).toBe(true);
+    expect([env.DEMO_API_KEY_1, env.DEMO_API_KEY_2, env.DEMO_API_KEY_3]).toContain(result.apiKey);
+  });
+
+  it("blocks after too many issuance requests from the same IP", async () => {
+    const env = createTestEnv();
+    let last;
+    for (let i = 0; i < 6; i++) {
+      last = await issueAccessKey(env, "9.9.9.9");
+    }
+    expect(last.ok).toBe(false);
+  });
+
+  it("does not throttle one IP because another IP has used up its own allowance", async () => {
+    const env = createTestEnv();
+    for (let i = 0; i < 5; i++) {
+      await issueAccessKey(env, "1.1.1.1");
+    }
+    const result = await issueAccessKey(env, "2.2.2.2");
     expect(result.ok).toBe(true);
   });
 });

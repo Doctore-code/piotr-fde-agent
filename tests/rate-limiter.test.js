@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { checkAndIncrementBudget, getBudgetStats } from "../src/auth.js";
 import { createTestEnv } from "./helpers.js";
+import { RateLimiter, GLOBAL_DAILY_LIMIT } from "../src/rate_limiter.js";
 
 // See the big comment in tests/helpers.js for the honest scope of what the
 // "concurrency" test below actually proves vs. what Cloudflare's own
@@ -66,7 +67,7 @@ describe("RateLimiter (via checkAndIncrementBudget / getBudgetStats)", () => {
 
   it("enforces the global daily limit once enough distinct keys/IPs exhaust it", async () => {
     const env = createTestEnv();
-    const GLOBAL_LIMIT = 60;
+    const GLOBAL_LIMIT = GLOBAL_DAILY_LIMIT;
     let allowedCount = 0;
     // Spread across many distinct keys/IPs so we hit the global cap itself,
     // not the per-key (20) or per-IP-burst (8) limits first.
@@ -109,5 +110,31 @@ describe("RateLimiter (via checkAndIncrementBudget / getBudgetStats)", () => {
     // told they got the same slot.
     const keyCounts = allowed.map((r) => r.keyCount).sort((a, b) => a - b);
     expect(keyCounts).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+  });
+
+  // Regression for a bug found in review: a DO instance that already
+  // persisted state from before `issue_access` existed (same day, so
+  // maybeResetForNewDay's backfill never runs) must not crash on its first
+  // issue_access call. ensureLoaded() must itself backfill missing fields.
+  it("issue_access does not throw against a pre-existing state missing accessIssueWindows", async () => {
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    const storageMap = new Map([
+      ["state", { date: todayUtc, globalCount: 3, perKey: { "some-key": 3 }, ipWindows: {} }],
+    ]);
+    const ctx = {
+      storage: {
+        get: async (key) => storageMap.get(key),
+        put: async (key, value) => storageMap.set(key, value),
+      },
+    };
+    const instance = new RateLimiter(ctx, {});
+    const res = await instance.fetch(
+      new Request("https://rate-limiter/internal", {
+        method: "POST",
+        body: JSON.stringify({ action: "issue_access", ip: "1.1.1.1" }),
+      })
+    );
+    const body = await res.json();
+    expect(body.allowed).toBe(true);
   });
 });
