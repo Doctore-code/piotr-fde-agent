@@ -30,11 +30,15 @@ Full request/response schemas: `GET /openapi.yaml` (or see `src/openapi.js`).
 
 Every endpoint except the static chat page, `/api/access`, the OpenAPI doc,
 and the A2A agent card requires `Authorization: Bearer <api_key>`. There is
-no unauthenticated path to the model or to any data - `/api/access` only
-ever hands out one of the same three demo keys a human could otherwise be
-given directly by email; it grants no extra privilege over the manual flow,
-and is itself rate-limited per IP (5 issuances/hour) so it can't be used to
-mint unlimited fresh keys.
+no unauthenticated path to the model or to any data.
+
+`/api/access` hands out a dedicated `DEMO_API_KEY_PUBLIC` to anonymous web
+visitors (own 15/day cap, separate from the three evaluator keys' reserved
+60/day) and is itself rate-limited per IP (5 issuances/hour) so it can't be
+used to mint unlimited fresh keys. A visitor given a direct link with
+`?key=<their own demo key>` (e.g. `/?key=<evaluator_key>`) uses that key
+outright and never touches the shared public pool at all - that's the link
+to send to a specific evaluator so a stray visitor can't burn their budget.
 
 ### Example: REST API
 
@@ -101,7 +105,11 @@ You'll also need local secrets for a full local run - either set them via
 against your own account:
 
 - `ADMIN_API_KEY`
-- `DEMO_API_KEY_1`, `DEMO_API_KEY_2`, `DEMO_API_KEY_3`
+- `DEMO_API_KEY_1`, `DEMO_API_KEY_2`, `DEMO_API_KEY_3` - reserved for named evaluators, 20/day each
+- `DEMO_API_KEY_PUBLIC` - **required**, issued automatically by `/api/access` to anonymous web
+  visitors, capped at its own 15/day so it can never draw down the evaluator keys' budget above.
+  If this secret is missing, `/api/access` falls back to handing out one of the evaluator keys
+  instead, which defeats the whole point of having a separate public pool - always set it.
 
 ## Tests
 

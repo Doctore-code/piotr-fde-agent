@@ -103,7 +103,13 @@ export const CHAT_HTML = `<!DOCTYPE html>
   ];
 
   let history = [];
-  let apiKey = sessionStorage.getItem('piotr_agent_api_key');
+  // A link carrying ?key=... (sent directly to a specific evaluator) uses
+  // that key outright and never touches the shared public-access pool in
+  // /api/access, so a stray visitor loading the page with no ?key can never
+  // compete with that evaluator for the same daily budget.
+  const urlKey = new URLSearchParams(window.location.search).get('key');
+  let apiKey = urlKey || sessionStorage.getItem('piotr_agent_api_key');
+  if (urlKey) sessionStorage.setItem('piotr_agent_api_key', urlKey);
 
   function enableChat() {
     inputEl.disabled = false;
