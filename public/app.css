@@ -374,6 +374,15 @@ main {
   resize: none;
 }
 
+/* A long hint must not wrap inside an empty one-line box, nor give it a scrollbar. */
+.composer textarea:placeholder-shown { overflow: hidden; }
+
+.composer textarea::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .composer-meta {
   display: flex;
   justify-content: space-between;
@@ -393,10 +402,36 @@ main {
 .footer p { margin: 2px 0; }
 
 @media (max-width: 560px) {
-  .topbar { padding: 10px 12px; }
-  main { padding: 10px; }
-  .message { max-width: 96%; }
+  .topbar { padding: 10px 12px; gap: 8px; }
   .identity p { font-size: 0.78rem; }
+  /* Quota and both buttons in one row under the name. */
+  .topbar-actions { width: 100%; flex-wrap: nowrap; }
+  .quota { flex: 1; min-width: 0; font-size: 0.8rem; line-height: 1.3; }
+  .quota-extra { display: none; }
+  .button.ghost { flex: none; min-height: 40px; padding: 0 10px; font-size: 0.85rem; white-space: nowrap; }
+  main { padding: 10px; }
+  .chat { gap: 10px; }
+  .messages { min-height: 120px; padding: 12px; }
+  .message { max-width: 96%; }
+  /* One row that scrolls sideways, so the question box stays on the screen.
+     The padding leaves room for the focus outline inside the scroll area. */
+  .suggestions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 0 -10px;
+    padding: 4px 10px 6px;
+    scrollbar-width: thin;
+  }
+  .chip { flex: none; min-height: 40px; white-space: nowrap; }
   .composer-meta span:last-child { display: none; }
   .card { margin-top: 3vh; padding: 18px; }
+  .footer { padding: 6px 12px 10px; font-size: 0.76rem; }
+}
+
+/* A very short window, such as a phone on its side: the page scrolls and the
+   conversation keeps a fixed share of the height, instead of everything being
+   squeezed into one screen. */
+@media (max-height: 520px) {
+  html, body { height: auto; min-height: 100%; }
+  .messages { flex: none; height: 60vh; min-height: 180px; }
 }

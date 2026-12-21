@@ -103,7 +103,11 @@
     const keyLeft = usage.key_daily_limit - usage.key_requests_used_today;
     const globalLeft = usage.daily_limit - usage.requests_used_today;
     const left = Math.max(0, Math.min(keyLeft, globalLeft, answersLeftInBudget(usage)));
-    el.quota.textContent = `Pozostało pytań dziś: ${left}`;
+    // "dziś" is dropped on a phone, where the label shares a row with two buttons.
+    const today = document.createElement("span");
+    today.className = "quota-extra";
+    today.textContent = " dziś";
+    el.quota.replaceChildren("Pozostało pytań", today, `: ${left}`);
   }
 
   // ---------- rendering ----------
