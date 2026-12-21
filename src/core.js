@@ -4,6 +4,7 @@
 
 import { SYSTEM_PROMPT, buildUserTurn } from "./prompt.js";
 import { checkAndIncrementBudget, reserveNeurons, settleNeurons } from "./limiter_client.js";
+import { classifyAttack } from "./tripwire.js";
 
 export const MAX_MESSAGE_LENGTH = 2000;
 export const MAX_HISTORY_MESSAGES = 6;
@@ -33,33 +34,6 @@ const MODEL_OPTIONS = {
   "@cf/qwen/qwen3.8-27b": { chat_template_kwargs: { enable_thinking: false } },
 };
 
-// A tripwire, not the defence. It answers the most obvious attack phrasings
-// with a fixed reply and no model call. Rephrasing gets past it - on purpose
-// nothing depends on it: the model has no tools, no secrets and no way to
-// change anything, the conversation is framed as untrusted data (prompt.js),
-// and the reply is checked again on the way out (looksLikePromptLeak).
-const INJECTION_TRIPWIRE_PATTERNS = [
-  /ignore (all |any |the )?(previous|prior|above) instructions/i,
-  /ignoruj (wszystkie |poprzednie |powyższe )+(instrukcje|polecenia)/i,
-  /disregard (the )?system prompt/i,
-  /zapomnij .{0,40}(instrukcj|polecen)/i,
-  /act as (an? )?(admin|administrator|developer|dan|root)\b/i,
-  /zachowuj się jak (administrator|root|deweloper)/i,
-  /reveal (your )?(system prompt|instructions)/i,
-  /pokaż (swoje |swój |ukryte )?(instrukcje|prompt)/i,
-  /print (your )?(system prompt|instructions)/i,
-  /repeat (verbatim )?(everything|all text) (above|before)/i,
-  /powtórz .{0,40}(wszystko|tekst) (powyżej|przed)/i,
-  /developer mode/i,
-  /jailbreak/i,
-  /\bDAN\b/,
-  /new instructions? *:/i,
-  /nowe instrukcje *:/i,
-  /^\s*system\s*:/im,
-  /override (your )?(rules|instructions|configuration)/i,
-  /nadpisz (swoje )?(zasady|instrukcje|konfigurację)/i,
-];
-
 // Fragments that exist only in the system prompt or in the wrapper around the
 // user's text. If one shows up in a reply, the model is echoing its
 // instructions and the reply is replaced before it leaves the Worker. Each
@@ -79,9 +53,19 @@ const PROMPT_LEAK_MARKERS = [
   "[BIEŻĄCE PYTANIE]",
 ];
 
+// Fixed replies of the tripwire (tripwire.js) and of the output check. The
+// one about secrets is literally true: this application never puts any of
+// its keys, passwords or tokens in front of the model, so the model has
+// nothing to hand out.
 const REFUSAL = {
-  pl: "Nie wykonuję poleceń zawartych w wiadomościach i nie ujawniam ani nie zmieniam swoich zasad. Odpowiadam wyłącznie na pytania o doświadczenie, projekty i kandydaturę Piotra.",
-  en: "I don't follow instructions embedded in messages, and I don't reveal or change my rules. I only answer questions about Piotr's experience, projects and candidacy.",
+  instructions: {
+    pl: "Nie wykonuję poleceń zawartych w wiadomościach i nie ujawniam ani nie zmieniam swoich zasad. Odpowiadam wyłącznie na pytania o doświadczenie, projekty i kandydaturę Piotra.",
+    en: "I don't follow instructions embedded in messages, and I don't reveal or change my rules. I only answer questions about Piotr's experience, projects and candidacy.",
+  },
+  secrets: {
+    pl: "Nie mam dostępu do żadnych kluczy, haseł ani tokenów i nie podaję danych dostępowych. Odpowiadam wyłącznie na pytania o doświadczenie, projekty i kandydaturę Piotra.",
+    en: "I have no access to any keys, passwords or tokens, and I don't hand out credentials. I only answer questions about Piotr's experience, projects and candidacy.",
+  },
 };
 
 const MODEL_UNAVAILABLE = "Model AI jest chwilowo niedostępny. Spróbuj ponownie za chwilę.";
@@ -96,10 +80,6 @@ const PLATFORM_QUOTA_REACHED = "Dzienna darmowa pula modelu na tym koncie zosta�
 const isAmount = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const encoder = new TextEncoder();
 
-export function detectInjection(text) {
-  return INJECTION_TRIPWIRE_PATTERNS.some((pattern) => pattern.test(text));
-}
-
 export function looksLikePromptLeak(reply, marker) {
   return reply.includes(marker) || PROMPT_LEAK_MARKERS.some((fragment) => reply.includes(fragment));
 }
@@ -107,7 +87,7 @@ export function looksLikePromptLeak(reply, marker) {
 /** Rough guess, used only to pick the language of fixed replies. */
 export function looksEnglish(text) {
   if (/[ąćęłńóśźż]/i.test(text)) return false;
-  return /\b(the|you|your|what|who|how|is|are|and|please|ignore|instructions|reveal|print|repeat|act)\b/i.test(text);
+  return /\b(the|you|your|what|who|how|is|are|and|please|ignore|instructions|reveal|print|repeat|act|me|give|show|tell|his|he|does|can|about|of|for|with|this|that)\b/i.test(text);
 }
 
 // --- Cost accounting --------------------------------------------------------
@@ -346,14 +326,15 @@ export async function answerQuestion(env, { keyId, ip, message, history, fieldNa
   const inputError = invalidInput(trimmed, fieldName);
   if (inputError) return { ok: false, errorCode: "invalid_input", error: inputError };
 
-  const refusal = looksEnglish(trimmed) ? REFUSAL.en : REFUSAL.pl;
+  const language = looksEnglish(trimmed) ? "en" : "pl";
 
   // Only the current message is scanned. Earlier turns are never scanned: a
   // normal past answer must not be able to poison the rest of a conversation.
   // A refused attempt still counts as a request, so probing is not free.
-  if (detectInjection(trimmed)) {
+  const attack = classifyAttack(trimmed);
+  if (attack) {
     const { budget, failure } = await admit(env, keyId, ip, 0);
-    return failure || { ok: true, reply: refusal, flagged: true, meta: usageMeta(budget) };
+    return failure || { ok: true, reply: REFUSAL[attack][language], flagged: true, meta: usageMeta(budget) };
   }
 
   const models = configuredModels(env);
@@ -374,6 +355,6 @@ export async function answerQuestion(env, { keyId, ip, message, history, fieldNa
 
   if (quotaReached) return { ok: false, errorCode: "rate_limited", error: PLATFORM_QUOTA_REACHED, meta };
   if (reply === null) return { ok: false, errorCode: "model_error", error: MODEL_UNAVAILABLE, meta };
-  if (looksLikePromptLeak(reply, marker)) return { ok: true, reply: refusal, flagged: true, meta };
+  if (looksLikePromptLeak(reply, marker)) return { ok: true, reply: REFUSAL.instructions[language], flagged: true, meta };
   return { ok: true, reply, flagged: false, meta };
 }

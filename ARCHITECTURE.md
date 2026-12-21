@@ -238,12 +238,19 @@ and declines off-topic requests in one sentence.
 
 Four layers, none trusted alone:
 
-1. **Input check.** Obvious attacks in the current message are answered with
-   a fixed refusal, without calling the model (and without model cost; the
-   attempt still counts as a request). Only the current message is checked,
-   never the history, so an innocent earlier answer cannot trigger it. An
-   attack placed in the history therefore passes this layer and meets the
-   next three.
+1. **Input check** (`src/tripwire.js`). Obvious attacks in the current
+   message are answered with a fixed refusal, without calling the model (and
+   without model cost; the attempt still counts as a request). It covers, in
+   Polish and English, orders to drop the rules, orders to change the
+   application, attempts to read the instructions, and requests for keys or
+   passwords (these get their own reply: the agent has no access to any).
+   It is a tripwire, not the defence: rephrasing gets past it and meets the
+   next three layers. A false alarm would refuse a real question, so the
+   patterns want an order addressed to the agent next to a specific object,
+   and the tests list ordinary questions that must keep passing ("Podaj
+   kluczowe umiejętności", "List the key skills", "How did Piotr protect the
+   API keys?"). Only the current message is checked, never the history, so
+   an innocent earlier answer cannot trigger it.
 2. **Framing.** History and question go to the model as one data block
    between markers that contain a random value generated per request. The
    client cannot guess the marker, so it cannot fake the end of the block.
