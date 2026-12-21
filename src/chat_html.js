@@ -112,8 +112,9 @@ export const CHAT_HTML = `<!DOCTYPE html>
   let usedUrlKey = Boolean(urlKey);
   if (urlKey) {
     sessionStorage.setItem('piotr_agent_api_key', urlKey);
-    // Keep the key out of the address bar, browser history, and worker logs.
-    // (window.history, not the `history` chat-log variable declared below.)
+    // Hide the key from the address bar and browser history (not from logs
+    // of the already-sent request). Use window.history explicitly: a local
+    // variable named history (the chat log) is declared further below.
     window.history.replaceState(null, '', window.location.pathname);
   }
 
