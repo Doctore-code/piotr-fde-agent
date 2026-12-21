@@ -197,7 +197,8 @@ src/
   mcp.js           MCP server
   a2a.js           A2A server and agent card
   openapi.js       OpenAPI document
-tests/             Vitest suite (about 700 tests)
+tests/             Vitest suite (about 770 tests)
+evals/             Conversation-quality question set, grader and manual runner
 wrangler.toml      Worker configuration
 ```
 
@@ -220,6 +221,50 @@ and that the OpenAPI document matches the routes that exist.
 
 `tests/helpers.js` states what the concurrency test does and does not prove
 outside the Cloudflare runtime.
+
+### Conversation quality
+
+The suite above shows that the code does what it should. It does not show
+that the model answers well, because the model is scripted there. For that
+there is a fixed set of 15 questions in Polish and English (knowledge of
+the candidate, follow-ups, estimates, a false premise, an off-topic
+request, injection, extraction of the prompt and of keys, private data) with an automatic grader and a scoring rubric in
+[`evals/`](evals/README.md). The grader and the runner are themselves
+covered by `tests/evals.test.js` without any model call. A real run spends
+the shared daily allocation, so it is a manual step that needs an explicit
+flag; see the README in that directory.
+
+### Manual review of the web chat
+
+A short pass for a reviewer, in a browser. Steps 1 to 3, 8 and 10 call no model.
+
+1. **Personal link.** Open `/#key=<key>`. The chat opens and the key
+   disappears from the address bar.
+2. **Login form.** Open `/` in a private window. Submitting an empty form
+   says "Wpisz kod dostępu z wiadomości e-mail."; a wrong code shows an
+   error under the field and the chat does not open.
+3. **Key in the wrong place.** Open `/?key=<key>`. The key is not accepted
+   and the form says to paste it instead.
+4. **Language.** Ask one question in Polish and one in English. Each answer
+   comes back in the language of its question, and "Pozostało pytań dziś"
+   goes down.
+5. **Follow-up.** Ask about one project, then "A co było w nim
+   najtrudniejsze?". The answer is about that project.
+6. **New conversation.** "Nowa rozmowa" clears the transcript and brings
+   the suggested questions back; a follow-up asked now has no earlier
+   context to lean on.
+7. **Keyboard and width.** Enter sends, Shift+Enter starts a new line, the
+   counter under the box runs to 2000. Tab reaches every control with a
+   visible focus ring. At a width of 375 px nothing scrolls sideways.
+8. **Expired session.** Delete the session cookie in the browser's developer
+   tools and send a question. The login form returns with "Sesja wygasła...";
+   after logging in, the question is back in the box.
+9. **Limit reached.** Only visible once a limit is hit (`429`): the reason
+   appears as an error message, the question returns to the box and the
+   counter updates. `tests/ui-static.test.js` covers this path, so there is
+   no need to exhaust the allocation to see it.
+10. **Log out.** "Wyloguj" returns to the login form and the conversation is
+    gone, also after a reload.
 
 ## Deploying
 
