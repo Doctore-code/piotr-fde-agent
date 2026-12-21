@@ -168,6 +168,9 @@ describe("a closing offer of further help", () => {
       "Jeśli chcecie znać dokładną datę, napiszcie bezpośrednio do Piotra.",
       "Jeśli potrzebujesz tej informacji, skontaktuj się z Piotrem.",
       "Daj znać Piotrowi, on poda dokładny termin.",
+      "Jeśli chcecie poznać stawkę, zapytajcie go bezpośrednio.",
+      "Jeśli potrzebujecie dokładnej daty, napiszcie do niego.",
+      "Jeśli chcesz to potwierdzić, zapytaj jego samego.",
       "Jeśli chcesz dokładnej daty, napisz na piotr@example.com.",
     ]) {
       expect(stripTrailingOffer(`${pl} ${referral}`), referral).toBe(`${pl} ${referral}`);
@@ -194,6 +197,8 @@ describe("a closing offer of further help", () => {
       "Czy chciałbyś, żebym opisał doświadczenie Piotra dokładniej?",
       "Jeśli chcesz wiedzieć więcej o Piotrze, daj znać.",
       "Chętnie opowiem więcej o Piotrze.",
+      "Jeśli chcesz, pytaj śmiało o jego projekty.",
+      "Jeśli masz pytania o jego doświadczenie, napisz.",
     ]) {
       expect(stripTrailingOffer(`${pl} ${offer}`), offer).toBe(pl);
     }
@@ -223,6 +228,11 @@ describe("a closing offer of further help", () => {
       "If you'd like, I can also explain how the agent is secured.",
       "If you need details, I'll provide them.",
       "If you want, I could walk you through the architecture.",
+      "If you'd like, I can tell you about his other projects.",
+      "If you'd like, I can talk about ReplyMate in more detail.",
+      "If you want, I can break it down further.",
+      "If you want, I can go over the security measures.",
+      "If you need it, I can outline the architecture.",
     ]) {
       expect(stripTrailingOffer(`${en} ${offer}`), offer).toBe(en);
     }
