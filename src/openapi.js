@@ -19,9 +19,9 @@ info:
     przyjmowany w adresie URL.
 
     Limit kosztu: dzienny budżet 9500 neuronów (jednostka rozliczeniowa Workers AI; jedna odpowiedź
-    to zwykle ok. 220). Przed każdym wywołaniem modelu rezerwowany jest jego maksymalny możliwy koszt;
+    to zwykle ok. 250). Przed każdym wywołaniem modelu rezerwowany jest jego maksymalny możliwy koszt;
     gdy rezerwacja się nie mieści, API odpowiada 429 i modelu nie wywołuje. Limity nadużyć: 40 zapytań
-    dziennie na klucz, 60 dziennie łącznie, 8 na minutę z jednego adresu IP. Obowiązuje ten limit,
+    dziennie na klucz, 60 dziennie łącznie, 20 na minutę z jednego adresu IP. Obowiązuje ten limit,
     który zostanie osiągnięty pierwszy. Limity dzienne odnawiają się o północy UTC. Bieżące zużycie
     jest w polu "meta" każdej odpowiedzi.
 
@@ -293,6 +293,7 @@ paths:
               method: message/send
               params:
                 message:
+                  kind: message
                   role: user
                   messageId: m-1
                   parts:

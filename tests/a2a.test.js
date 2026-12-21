@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createTestEnv, authHeader, send, ORIGIN } from "./helpers.js";
+import { IP_BURST_LIMIT } from "../src/rate_limiter.js";
 
 const rpc = (env, body, key = env.DEMO_API_KEY_1) => send(env, "/a2a", { method: "POST", headers: key ? authHeader(key) : {}, body });
 const message = (text, contextId) => ({
@@ -107,7 +108,7 @@ describe("A2A: message/send", () => {
 
     const env = createTestEnv();
     let last;
-    for (let i = 0; i < 9; i++) last = await (await rpc(env, message("Kim jest Piotr?"))).json();
+    for (let i = 0; i < IP_BURST_LIMIT + 1; i++) last = await (await rpc(env, message("Kim jest Piotr?"))).json();
     expect(last.error).toMatchObject({ code: -32011, data: { reason: "rate_limited" } });
   });
 });

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createTestEnv, authHeader, send, loginCookie, ORIGIN, MOCK_USAGE } from "./helpers.js";
 import { MAX_BODY_BYTES } from "../src/http.js";
-import { DAILY_NEURON_BUDGET } from "../src/rate_limiter.js";
+import { DAILY_NEURON_BUDGET, IP_BURST_LIMIT } from "../src/rate_limiter.js";
 import { STRUCTURED_PROFILE } from "../src/profile.js";
 
 const PUBLIC_DIR = fileURLToPath(new URL("../public/", import.meta.url));
@@ -93,8 +93,56 @@ describe("static UI files", () => {
 
   it("the page takes the access code only from the part of the address that is never sent to a server", () => {
     const js = readFileSync(PUBLIC_DIR + "app.js", "utf8");
-    expect(js).toMatch(/new URLSearchParams\(url\.hash/);
+    expect(js).toMatch(/keyFromHash\(url\.hash\)/);
     expect(js).not.toMatch(/searchParams\.get\(/);
+  });
+
+  it("reads the key from the personal link exactly as it was issued", () => {
+    const keyFromHash = pageFunction("keyFromHash");
+    expect(keyFromHash("#key=abc_DEF-123")).toBe("abc_DEF-123");
+    expect(keyFromHash("key=abc")).toBe("abc");
+    expect(keyFromHash("#lang=pl&key=abc&x=1")).toBe("abc");
+    // A "+" or "/" in a key is kept; a form-style parser would turn "+" into a space.
+    expect(keyFromHash("#key=ab+cd/ef==")).toBe("ab+cd/ef==");
+    expect(keyFromHash("#key=ab%2Bcd%2Fef")).toBe("ab+cd/ef");
+    expect(keyFromHash("#key=%E0%A4%A")).toBe("%E0%A4%A");
+    for (const none of ["", "#", "#section", "#apikey=abc", "#key=", null, undefined]) expect(keyFromHash(none)).toBe("");
+  });
+
+  it("formats bold, italic and code in answers without touching ordinary asterisks", () => {
+    const inlineTokens = pageFunction("inlineTokens");
+    expect(inlineTokens("zwykły tekst")).toEqual([{ type: "text", text: "zwykły tekst" }]);
+    expect(inlineTokens("To **ważne** i *ciekawe*, endpoint `/mcp`.")).toEqual([
+      { type: "text", text: "To " },
+      { type: "strong", text: "ważne" },
+      { type: "text", text: " i " },
+      { type: "em", text: "ciekawe" },
+      { type: "text", text: ", endpoint " },
+      { type: "code", text: "/mcp" },
+      { type: "text", text: "." },
+    ]);
+    expect(inlineTokens("2 * 3 * 4 = 24")).toEqual([{ type: "text", text: "2 * 3 * 4 = 24" }]);
+    expect(inlineTokens("**<img src=x onerror=1>**")).toEqual([{ type: "strong", text: "<img src=x onerror=1>" }]);
+    expect(inlineTokens("")).toEqual([]);
+  });
+
+  it("gives a failed question back to the user and explains a failed access check", () => {
+    const js = readFileSync(PUBLIC_DIR + "app.js", "utf8");
+    // The question returns to the box when nothing was answered, and survives signing in again.
+    expect(js).toMatch(/restoreQuestion\(question\)/);
+    expect(js).toMatch(/pendingQuestion = question/);
+    // A failed check of the session says so; it does not show an unexplained login form.
+    expect(js).toMatch(/status === 0 \|\| status >= 500/);
+    expect(js).toMatch(/Nie udało się sprawdzić dostępu/);
+    // The typing indicator is announced as a status, not as a label on a plain div.
+    expect(js).toMatch(/setAttribute\("role", "status"\)/);
+    expect(js).not.toMatch(/setAttribute\("aria-label"/);
+  });
+
+  it("the login card says how to get a code, and the page says something without JavaScript", () => {
+    const html = readFileSync(PUBLIC_DIR + "index.html", "utf8");
+    expect(html).toMatch(/Nie masz kodu/);
+    expect(html).toMatch(/<noscript>[\s\S]*\/openapi\.yaml[\s\S]*<\/noscript>/);
   });
 
   it("a personal link opened in a tab that already shows the page is picked up as well", () => {
@@ -111,6 +159,18 @@ describe("static UI files", () => {
     expect(post.headers.get("Allow")).toBe("GET, HEAD");
   });
 });
+
+/**
+ * Returns one self-contained function from public/app.js. The page script is a
+ * single browser file with no exports, so its pure helpers are tested by
+ * taking their source out of it.
+ */
+function pageFunction(name) {
+  const js = readFileSync(PUBLIC_DIR + "app.js", "utf8").replace(/\r\n/g, "\n");
+  const source = js.match(new RegExp(`\\n  function ${name}\\([^)]*\\) \\{\\n[\\s\\S]*?\\n  \\}\\n`));
+  if (!source) throw new Error(`function ${name} not found in app.js`);
+  return new Function(`${source[0]}; return ${name};`)();
+}
 
 describe("routing", () => {
   it("unknown paths are 404 and wrong methods are 405 with Allow", async () => {
@@ -203,11 +263,11 @@ describe("POST /api/chat", () => {
   it("answers 429 with Retry-After when the per-minute limit is hit, without calling the model again", async () => {
     const env = createTestEnv();
     let res;
-    for (let i = 0; i < 9; i++) res = await chat(env, { message: "Kim jest Piotr?" });
+    for (let i = 0; i < IP_BURST_LIMIT + 1; i++) res = await chat(env, { message: "Kim jest Piotr?" });
     expect(res.status).toBe(429);
     expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0);
     expect((await res.json()).error_code).toBe("rate_limited");
-    expect(env.AI.run).toHaveBeenCalledTimes(8);
+    expect(env.AI.run).toHaveBeenCalledTimes(IP_BURST_LIMIT);
   });
 
   it("answers 502 when the model is down and 503 when the limiter is down", async () => {

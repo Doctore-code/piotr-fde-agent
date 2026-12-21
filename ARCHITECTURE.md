@@ -117,7 +117,8 @@ Checked in one atomic call, in this order:
 2. Global per day (60 requests).
 3. The day's cost budget (9,500 neurons): does the reservation for this
    model call still fit?
-4. Per IP per minute (8), against bursts.
+4. Per IP per minute (20), against bursts. The window is wide enough for an
+   evaluating agent that sends its whole question set back to back.
 
 The first three are checked without side effects, so a caller who is already
 out of budget does not also use up burst slots.
@@ -169,11 +170,14 @@ being right. When the platform's cap answers first (the allocation is shared
 by every Worker on the account), the agent recognises the error, does not
 try the second model and also answers `429`.
 
-Measured by running this Worker locally against the real Workers AI service:
-28 answers cost 6,123 neurons, about 220 each (roughly 200 to 265), so the
-budget covers about 40 answers a day. The
-reservation for a short question is about 850 neurons, which is why the last
-few hundred neurons of a day are not used.
+Measured by running this Worker locally against the real Workers AI service
+with the earlier, shorter prompt: 28 answers cost 6,123 neurons, about 220
+each (roughly 200 to 265). The prompt has since grown by about 15% (strengths,
+the role, how the agent is secured), which puts an answer at about 250
+neurons, so the budget covers about 35 answers a day. The reservation for a
+short question is now about 950 neurons, which is why the last several
+hundred neurons of a day are not used. Every prompt character is paid for on
+every answer; a test keeps the prompt under a fixed size for that reason.
 
 Requests refused by the injection tripwire count as requests (probing is not
 free) but reserve nothing, because no model is called. Past any limit the
@@ -295,7 +299,7 @@ caller's conversation.
 
 ## 10. Known trade-offs
 
-- The daily budget covers about 40 answers, shared by all evaluators, and
+- The daily budget covers about 35 answers, shared by all evaluators, and
   resets at 00:00 UTC. A busy day can end with 429 answers. That is the cost
   cap working. The underlying free allocation belongs to the Cloudflare
   account, so other Workers on the same account can shorten the day.

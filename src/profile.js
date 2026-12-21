@@ -8,6 +8,8 @@
 //   3. PROJECT_NOTES      - how the projects were built: stack, pace, the
 //                           hardest part. Taken from the CV and the projects'
 //                           history, each point confirmed by Piotr.
+// STRENGTHS and LIMITATIONS sum up those layers for questions about fit;
+// they repeat facts and add none.
 //
 // Rule for editing this file: add only what is true and what Piotr confirmed.
 // The agent is allowed to REASON from these facts (estimates, comparisons),
@@ -74,9 +76,9 @@ export const PROJECT_NOTES = `
 
 Tempo i sposób pracy:
 - Wszystkie projekty Piotr buduje sam, po godzinach (wieczorami i w weekendy), obok pełnego etatu w AccessPay.
-- Budować z pomocą AI (Claude Code) zaczął jesienią 2026, czyli ok. 2-3 miesiące temu. Anabolik (październik 2026) i FitMonika (listopad 2026) są ukończone i wdrożone - każda powstała w jeden weekend. ReplyMate i Novvelio zajmują mu dużo więcej czasu i nadal są w budowie.
+- Budować z pomocą AI (Claude Code) zaczął jesienią 2026. Anabolik (październik 2026) i FitMonika (listopad 2026) są ukończone i wdrożone - każda powstała w jeden weekend. ReplyMate i Novvelio zajmują mu dużo więcej czasu i nadal są w budowie.
 - Pracuje w Claude Code z zespołem agentów AI: agenci deweloperscy otwierają pull requesty, a każdy PR przed scaleniem zatwierdza osobny, niezależny agent-recenzent. Wymagane są zielone testy, a w repozytoriach z CI także zielone CI.
-- Projekty mają testy automatyczne; ten agent ma ich ponad 340.
+- Projekty mają testy automatyczne; ten agent ma ich ponad 600.
 
 FitMonika (ukończona, wdrożona):
 - Stack: PWA + Cloudflare Workers + D1 (SQL).
@@ -95,12 +97,14 @@ Novvelio (w budowie, jeszcze nie ukończona):
 - Platforma rezerwacji dla salonów beauty. Lista oczekujących i oferty na SQLite, w repozytorium z CI/CD.
 
 Ten agent rekrutacyjny (zadanie MKM Labs):
-- Cloudflare Worker: chat webowy + REST API + MCP + A2A na jednym wspólnym rdzeniu, model przez Workers AI (bez klucza zewnętrznego dostawcy), limity zapytań i kosztu w Durable Object.
+- Cloudflare Worker: chat webowy + REST API + MCP + A2A na jednym wspólnym rdzeniu, model Qwen przez Workers AI, zapasowo Mistral (bez klucza zewnętrznego dostawcy), limity zapytań i kosztu w Durable Object.
 - Liczniki limitów są w Durable Object, a nie w Workers KV: KV jest tylko ostatecznie spójne i nie ma atomowego zwiększania licznika, więc równoległe żądania mogłyby przekroczyć limit. Durable Object obsługuje jedno żądanie naraz.
-- Po informacji zwrotnej od MKM Labs z 21.12.2026 poprawione zostały: dostęp i bezpieczeństwo, wiedza agenta, jakość rozmowy.
+- Zabezpieczenia: osobisty klucz z datą ważności dla każdego oceniającego, chat na sesji w ciasteczku HttpOnly, brak CORS, ścisłe CSP bez kodu inline, dzienny limit kosztu modelu i limity zapytań, wiadomości użytkownika traktowane jako niezaufane dane, model bez narzędzi i bez dostępu do sekretów.
+- Po informacji zwrotnej od MKM Labs z 21.12.2026 poprawiono: dostęp (wspólny klucz zastąpiły osobiste, usunięto CORS i kod inline), wiedzę agenta (odpowiedzi rekrutacyjne, tempo i najtrudniejsze elementy projektów, ograniczenia) oraz jakość rozmowy (wnioskowanie i szacunki zamiast "nie mam informacji", model lepiej piszący po polsku w miejsce Llamy).
 
 Kontekst MKM Labs (z opisu zadania rekrutacyjnego):
 - MKM Labs buduje agentów AI, automatyzacje, systemy CRM/ERP i aplikacje oraz prowadzi szkolenia z AI. Działający prototyp dostarcza zwykle w 1-5 dni roboczych.
+- Forward Deployed Engineer (definicja ogólna, nie cytat z MKM Labs): inżynier pracujący blisko klienta - rozpoznaje jego problem, szybko buduje i wdraża działające rozwiązanie, a potem poprawia je według uwag.
 
 Punkty odniesienia do szacowania (to tempo historyczne, nie obietnica):
 - Aplikacja PWA z synchronizacją i wdrożeniem (klasy FitMonika/Anabolik): jeden weekend pracy solo z AI.
@@ -109,12 +113,23 @@ Punkty odniesienia do szacowania (to tempo historyczne, nie obietnica):
 - Wszystkie te projekty powstawały po godzinach, obok pełnego etatu. W pełnym wymiarze czasu Piotr miałby na projekt wyraźnie więcej godzin dziennie.
 `.trim();
 
+// A summary for questions about strengths. Every point must already be
+// stated in the sections above; nothing new may be introduced here.
+export const STRENGTHS = `
+(Podsumowanie faktów z sekcji powyżej - nie nowe fakty.)
+
+- Dowozi sam, od wymagań do wdrożenia: dwie aplikacje, każda w jeden weekend, i pierwsza wersja tego agenta w jeden dzień.
+- Ma nawyki testera (7+ lat QA w fintechu i płatnościach): testy automatyczne i niezależna recenzja każdego PR przed scaleniem.
+- Na co dzień współpracuje z Product Ownerami, tech leadami i programistami nad wymaganiami i testowalnością funkcji.
+- Rozwiązywał konkretne problemy techniczne: limit bazy D1 w ReplyMate (przebudowa na kolejki), konflikty synchronizacji w FitMonice, limit kosztu modelu i zabezpieczenia w tym agencie.
+`.trim();
+
 export const LIMITATIONS = `
 (Ograniczenia Piotra - agent mówi o nich wprost, bez ubarwiania i bez podkopywania.)
 
 - Zawodowo Piotr jest testerem (QA, 7+ lat, fintech/płatności). Nigdy nie pracował na etacie jako software engineer.
 - Buduje z pomocą AI (Claude Code), a nie pisząc każdą linijkę ręcznie. Ręcznie programuje na poziomie podstawowym (Cypress, C#). Jego siła to prowadzenie projektu z AI od wymagań do wdrożenia, weryfikacja i testowanie - nie algorytmika pisana z pamięci.
-- Doświadczenie w budowaniu to ok. 2-3 miesiące pracy po godzinach: dwie ukończone, wdrożone aplikacje i dwie w budowie. To krótki staż.
+- Doświadczenie w budowaniu ma od jesieni 2026 (stan na grudzień 2026: ok. 2-3 miesiące pracy po godzinach): dwie ukończone, wdrożone aplikacje i dwie w budowie. To krótki staż.
 - Nie ma jeszcze doświadczenia w pracy wdrożeniowej bezpośrednio u klienta w roli inżyniera. Z interesariuszami biznesowymi (Product Owner, analitycy) pracuje na co dzień jako QA.
 - ReplyMate i Novvelio nie są ukończone - nie wolno przedstawiać ich jako gotowych.
 - Mieszka w Wielkiej Brytanii i preferuje pracę w pełni zdalną: do Polski przyjeżdżałby na ważne spotkania, nie do codziennej pracy stacjonarnej.
@@ -168,10 +183,16 @@ export const STRUCTURED_PROFILE = {
     work_mode: "Fully remote from Manchester, UK; willing to travel to Poland for important meetings.",
     availability: "Can start as soon as possible (ASAP). Currently employed full-time at AccessPay; exact start date to be confirmed with Piotr directly.",
   },
+  strengths: [
+    "Ships solo from requirements to a deployed app: two apps, one weekend each, and the first version of this agent in one day.",
+    "Tester's habits from 7+ years of QA in fintech and payments: automated tests and an independent review of every pull request before merge.",
+    "Works daily with Product Owners, tech leads and engineers on requirements and testability.",
+    "Has solved concrete technical problems: a D1 database limit in ReplyMate (rebuilt on queues), sync conflicts in FitMonika, a model cost cap and access hardening in this agent.",
+  ],
   limitations: [
     "Professional background is QA, never employed as a software engineer.",
     "Builds with AI assistance (Claude Code); hand-written coding is basic (Cypress, C#).",
-    "About 2-3 months of building experience: two shipped apps, two in progress.",
+    "Building experience since autumn 2026 (about 2-3 months of after-hours work as of December 2026): two shipped apps, two in progress.",
     "No client-facing deployment experience as an engineer yet.",
   ],
 };
@@ -186,6 +207,9 @@ export function buildKnowledgeBase() {
     "",
     "=== PROJEKTY I SPOSÓB PRACY ===",
     PROJECT_NOTES,
+    "",
+    "=== MOCNE STRONY ===",
+    STRENGTHS,
     "",
     "=== OGRANICZENIA ===",
     LIMITATIONS,

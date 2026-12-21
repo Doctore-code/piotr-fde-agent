@@ -10,6 +10,10 @@ One Cloudflare Worker serves four ways in: a web chat, a REST API, an MCP
 server and an A2A server. All four share the same authorization, the same
 limits and the same answer logic.
 
+The model runs on Cloudflare Workers AI: `@cf/qwen/qwen3.8-27b`, with
+`@cf/mistralai/mistral-small-3.1-24b-instruct` as the fallback. No external
+LLM provider and no provider key are involved.
+
 Live: `https://piotr-fde-agent.potajallo.workers.dev`
 
 Design decisions and trade-offs: see `ARCHITECTURE.md`.
@@ -62,7 +66,9 @@ schemas: `GET /openapi.yaml`.
 
 ## Examples
 
-Replace `<KEY>` with your access key.
+Replace `<KEY>` with your access key. To check a key without spending an
+answer, call `GET /api/profile` with the same `Authorization: Bearer <KEY>`
+header: it returns the structured profile and makes no model call.
 
 ### REST
 
@@ -138,10 +144,10 @@ curl -s https://piotr-fde-agent.potajallo.workers.dev/a2a \
 
 | Limit | Value |
 |---|---|
-| **Model cost per day (the cost cap)** | **9,500 neurons**, about 40 answers |
+| **Model cost per day (the cost cap)** | **9,500 neurons**, about 35 answers a day in total, shared by all keys |
 | Questions per key per day | 40 |
 | Questions in total per day | 60 |
-| Questions per IP per minute | 8 |
+| Questions per IP per minute | 20 |
 | Login attempts per IP per 10 minutes | 10 |
 | Question length | 2,000 characters |
 | Request body | 32 KB |
@@ -156,9 +162,14 @@ call the Worker reserves the most that call can cost (prompt size in bytes
 and the full answer length, at the model's listed price). If the reservation
 does not fit in what is left of the day's 9,500 neurons, the model is not
 called. After the call the reservation is replaced with the cost the
-platform reported. In a test run of 28 questions an answer cost about 220
-neurons on average (roughly 200 to 265); the reservation for a short
-question is about 850.
+platform reported. In a test run of 28 questions with the earlier, shorter
+prompt an answer cost about 220 neurons on average (roughly 200 to 265). The
+prompt has grown by about 15% since, so an answer is now about 250 neurons
+and the reservation for a short question about 950.
+
+The per-key and total limits count requests; the cost cap counts what the
+model really used. In practice the cost cap is reached first, so plan for
+about 35 answers a day across all keys, not 40 per key.
 
 **Why the cost is zero.** The Cloudflare account is on the Workers Free plan.
 Its Workers AI allocation is 10,000 neurons a day; beyond that the platform
@@ -186,7 +197,7 @@ src/
   mcp.js           MCP server
   a2a.js           A2A server and agent card
   openapi.js       OpenAPI document
-tests/             Vitest suite (341 tests)
+tests/             Vitest suite (about 700 tests)
 wrangler.toml      Worker configuration
 ```
 
@@ -220,9 +231,12 @@ npx wrangler deploy
 ```
 
 Generate every key and the session secret randomly, for example with
-`openssl rand -base64 32`. This matters: the login form is throttled per IP,
-but failed `Authorization: Bearer` attempts are not, so what stops guessing
-is the length of the key (a random 32-character key cannot be guessed).
+`openssl rand -hex 24` (48 characters). Use only letters, digits, `-` and
+`_` in evaluator keys, so that a key can be put into the personal link
+(`/#key=<key>`) and into a header without escaping. Length matters: the
+login form is throttled per IP, but failed `Authorization: Bearer` attempts
+are not, so what stops guessing is the length of the key (a random key of 32
+or more characters cannot be guessed).
 
 No LLM provider key is needed or used. Secrets are stored only in
 Cloudflare; none is in this repository.
