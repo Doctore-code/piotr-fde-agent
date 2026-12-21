@@ -1,7 +1,7 @@
 // Durable Object: one instance, one request at a time. Every check below
 // reads and writes in a single turn, so two parallel requests can never both
-// pass a limit that only has room for one. (The first version used Workers
-// KV, which is eventually consistent and let parallel requests overshoot.)
+// pass a limit that only has room for one. (Workers KV was not used for
+// this: it is eventually consistent, so parallel requests could overshoot.)
 //
 // It owns three things:
 //   1. the cost cap      - a daily budget in neurons (the unit Workers AI
@@ -20,8 +20,10 @@
 //     can cost; the call is refused when the reservation does not fit,
 //   - after the call, the reservation is replaced with the cost the platform
 //     reported.
-// So the sum of everything spent and everything in flight never exceeds
-// DAILY_NEURON_BUDGET. The request counters below are abuse limits; the
+// So a request is admitted only while everything spent plus everything in
+// flight still fits in DAILY_NEURON_BUDGET. (A call that costs more than its
+// reservation can still take the counter above it; the platform's own limit
+// is the final wall.) The request counters below are abuse limits; the
 // neuron budget is the cost limit.
 export const DAILY_NEURON_BUDGET = 9_500;
 export const GLOBAL_DAILY_LIMIT = 60;

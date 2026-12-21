@@ -185,7 +185,7 @@ src/
   mcp.js           MCP server
   a2a.js           A2A server and agent card
   openapi.js       OpenAPI document
-tests/             Vitest suite (153 tests)
+tests/             Vitest suite (154 tests)
 wrangler.toml      Worker configuration
 ```
 

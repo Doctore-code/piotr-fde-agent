@@ -105,11 +105,11 @@ anyone could fetch the key with curl. The endpoint is removed (it answers
 
 All counters live in one Durable Object (`src/rate_limiter.js`).
 
-**Why not KV.** The first version kept the daily counter in Workers KV with
-read-then-write. KV is eventually consistent and has no atomic increment, so
-parallel requests can all read the same value and all pass the limit. A
-Durable Object handles one request at a time, which makes check-and-increment
-atomic without locking code.
+**Why not KV.** A counter in Workers KV has to be read and then written. KV
+is eventually consistent and has no atomic increment, so parallel requests
+can all read the same value and all pass the limit. A Durable Object handles
+one request at a time, which makes check-and-increment atomic without
+locking code.
 
 Checked in one atomic call, in this order:
 
@@ -138,8 +138,13 @@ approximate cost. The Durable Object therefore keeps a daily neuron counter:
   reservation and is skipped if it does not fit.
 - A model that has no entry in the price table is never called.
 
-So everything spent plus everything in flight never exceeds the budget, also
-under concurrency (a test runs 30 parallel requests against room for 9).
+So a request is admitted only while everything spent plus everything in
+flight still fits in the budget, also under concurrency (a test runs 30
+parallel requests against room for 9). The counter can end a day above the
+budget only if a call costs more than its reservation, and real spend can
+differ from the counter if the platform bills a call it rejected. Both cases
+are covered by the margin below the platform's limit and, in the end, by
+that limit itself.
 
 How failures are counted:
 

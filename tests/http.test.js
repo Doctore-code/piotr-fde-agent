@@ -97,6 +97,11 @@ describe("static UI files", () => {
     expect(js).not.toMatch(/searchParams\.get\(/);
   });
 
+  it("a personal link opened in a tab that already shows the page is picked up as well", () => {
+    const js = readFileSync(PUBLIC_DIR + "app.js", "utf8");
+    expect(js).toMatch(/addEventListener\("hashchange"/);
+  });
+
   it("only listed files are reachable, and only with GET or HEAD", async () => {
     const env = createTestEnv();
     expect((await send(env, "/index.html")).status).toBe(404);

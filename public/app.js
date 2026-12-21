@@ -354,6 +354,15 @@
     openLogin("");
   });
 
+  // A personal link pasted into a tab that already shows this page changes
+  // only the part after "#", and that does not reload the page. The key is
+  // taken (and removed from the address bar) here too; someone who is
+  // already signed in simply stays signed in.
+  window.addEventListener("hashchange", () => {
+    const { key } = takeKeyFromUrl();
+    if (key && views.chat.hidden) login(key);
+  });
+
   (async function start() {
     const { key, keyInQuery } = takeKeyFromUrl();
     if (key) {

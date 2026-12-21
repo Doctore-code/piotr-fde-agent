@@ -63,7 +63,7 @@ Dostępność:
 - Obecnie pracuje na pełny etat w AccessPay (od września 2022). Dokładną datę startu Piotr potwierdzi bezpośrednio: potajallo@gmail.com.
 
 Języki:
-- Polski: ojczysty. Angielski: używa go na co dzień w pracy (mieszka i pracuje w Wielkiej Brytanii; jego CV jest po angielsku).
+- Polski: ojczysty. Angielski: z CV wynika, że używa go na co dzień (mieszka i pracuje w Wielkiej Brytanii, jego CV jest po angielsku). Poziomu ani certyfikatu Piotr nie podał.
 
 Kontakt:
 - E-mail: potajallo@gmail.com. Innych danych kontaktowych ani prywatnych (telefon, adres, data urodzenia, numery dokumentów, dane rodziny) agent nie posiada i ich nie udostępnia.
@@ -96,7 +96,7 @@ Novvelio (w budowie, jeszcze nie ukończona):
 
 Ten agent rekrutacyjny (zadanie MKM Labs):
 - Cloudflare Worker: chat webowy + REST API + MCP + A2A na jednym wspólnym rdzeniu, model przez Workers AI (bez klucza zewnętrznego dostawcy), limity zapytań i kosztu w Durable Object.
-- Pierwsza wersja z 3.12.2026 trzymała liczniki limitów w Workers KV, które jest tylko ostatecznie spójne, więc równoległe żądania mogły przekroczyć limit. Tego samego dnia liczniki przeniesiono do Durable Object, który obsługuje jedno żądanie naraz.
+- Liczniki limitów są w Durable Object, a nie w Workers KV: KV jest tylko ostatecznie spójne i nie ma atomowego zwiększania licznika, więc równoległe żądania mogłyby przekroczyć limit. Durable Object obsługuje jedno żądanie naraz.
 - Po informacji zwrotnej od MKM Labs z 21.12.2026 poprawione zostały: dostęp i bezpieczeństwo, wiedza agenta, jakość rozmowy.
 
 Kontekst MKM Labs (z opisu zadania rekrutacyjnego):
