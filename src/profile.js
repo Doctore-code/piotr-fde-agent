@@ -76,7 +76,7 @@ Tempo i sposób pracy:
 - Wszystkie projekty Piotr buduje sam, po godzinach (wieczorami i w weekendy), obok pełnego etatu w AccessPay.
 - Budować z pomocą AI (Claude Code) zaczął jesienią 2026, czyli ok. 2-3 miesiące temu. Anabolik (październik 2026) i FitMonika (listopad 2026) są ukończone i wdrożone - każda zajęła ok. miesiąca. ReplyMate i Novvelio są w budowie.
 - Pracuje w Claude Code z zespołem agentów AI: agenci deweloperscy otwierają pull requesty, a każdy PR przed scaleniem zatwierdza osobny, niezależny agent-recenzent. Wymagane są zielone testy, a w repozytoriach z CI także zielone CI.
-- Projekty mają testy automatyczne; ten agent ma ich ponad 120.
+- Projekty mają testy automatyczne; ten agent ma ich ponad 340.
 
 FitMonika (ukończona, wdrożona):
 - Stack: PWA + Cloudflare Workers + D1 (SQL).
