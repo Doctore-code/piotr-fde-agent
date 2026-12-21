@@ -3,9 +3,10 @@
 A small recruiting agent representing Piotr Potajallo (candidate for Forward
 Deployed Engineer at MKM Labs). It answers questions about his CV,
 experience, projects, competencies and limitations - strictly grounded in
-the CV text, with no fabrication. Available as a web chat, a REST API, and
-an MCP (Model Context Protocol) tool server, all behind the same
-authorization and rate-limiting.
+the CV text, with no fabrication. Available as a web chat (zero manual
+key-copying - access is issued automatically per browser session), a REST
+API, an MCP (Model Context Protocol) tool server, and an A2A (Agent2Agent)
+server, all behind the same authorization and rate-limiting.
 
 Live deployment: `https://piotr-fde-agent.potajallo.workers.dev`
 
@@ -15,18 +16,25 @@ See `ARCHITECTURE.md` for the design decisions and trade-offs behind this.
 
 | Method | Path                 | Auth required          | Purpose |
 |--------|----------------------|-------------------------|---------|
-| GET    | `/`                  | none                     | Web chat UI |
+| GET    | `/`                  | none                     | Web chat UI (self-service access, no key-pasting) |
+| POST   | `/api/access`        | none (IP-rate-limited)   | Issues a demo API key automatically to the browser |
 | GET    | `/openapi.yaml`      | none (docs, no secrets)  | OpenAPI spec |
+| GET    | `/.well-known/agent-card.json` | none (docs, no secrets) | A2A agent card |
 | POST   | `/api/chat`          | Bearer (demo or admin)   | Ask a question about Piotr's CV |
 | GET/HEAD | `/api/health`      | Bearer (demo or admin)   | Health check |
 | GET    | `/api/admin/stats`   | Bearer (admin only)      | Daily budget usage stats |
 | POST   | `/mcp`               | Bearer (demo or admin)   | MCP JSON-RPC 2.0 (tool: `ask_about_piotr_cv`) |
+| POST   | `/a2a`               | Bearer (demo or admin)   | A2A JSON-RPC 2.0 (method: `message/send`) |
 
 Full request/response schemas: `GET /openapi.yaml` (or see `src/openapi.js`).
 
-Every endpoint except the static chat page and the OpenAPI doc requires
-`Authorization: Bearer <api_key>`. There is no unauthenticated path to the
-model or to any data.
+Every endpoint except the static chat page, `/api/access`, the OpenAPI doc,
+and the A2A agent card requires `Authorization: Bearer <api_key>`. There is
+no unauthenticated path to the model or to any data - `/api/access` only
+ever hands out one of the same three demo keys a human could otherwise be
+given directly by email; it grants no extra privilege over the manual flow,
+and is itself rate-limited per IP (5 issuances/hour) so it can't be used to
+mint unlimited fresh keys.
 
 ### Example: REST API
 
@@ -46,6 +54,17 @@ curl -s -X POST https://piotr-fde-agent.potajallo.workers.dev/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ask_about_piotr_cv","arguments":{"question":"What QA experience does Piotr have?"}}}'
 ```
 
+### Example: A2A
+
+```bash
+curl -s -X POST https://piotr-fde-agent.potajallo.workers.dev/a2a \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <YOUR_API_KEY>" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"parts":[{"kind":"text","text":"What QA experience does Piotr have?"}]}}}'
+```
+
+Agent card (no auth): `GET /.well-known/agent-card.json`.
+
 ## Project layout
 
 ```
@@ -55,6 +74,7 @@ src/
   auth.js         Bearer-key auth + Durable Object rate-limiter client
   rate_limiter.js RateLimiter Durable Object (atomic global/per-key/per-IP budget)
   mcp.js          MCP JSON-RPC 2.0 handler (tools/list, tools/call, initialize, notifications)
+  a2a.js          A2A JSON-RPC 2.0 handler (message/send) + agent card
   openapi.js      OpenAPI 3.0 spec, served at /openapi.yaml
   cv.js           The CV text itself - the only source of truth the agent can draw on
   chat_html.js    Static web chat page
@@ -89,14 +109,17 @@ against your own account:
 npm test
 ```
 
-Runs the Vitest suite (`tests/`): auth (401/200 paths), rate-limiter
-atomicity and per-key/per-IP isolation, the prompt-injection tripwire
-(including the F1 regression - history must never be scanned, only the
-current message), MCP protocol behavior (`initialize`, `tools/list`,
-`tools/call`, notifications), and OpenAPI YAML validity. The AI binding and
-the Durable Object are mocked (see `tests/helpers.js` for the honest caveat
-on what the rate-limiter "concurrency" test does and doesn't prove in a
-plain Node process vs. the real Cloudflare Durable Objects runtime).
+Runs the Vitest suite (`tests/`): auth (401/200 paths) including
+`issueAccessKey`'s own per-IP issuance limit and cross-IP isolation,
+rate-limiter atomicity and per-key/per-IP isolation, the prompt-injection
+tripwire (including the F1 regression - history must never be scanned,
+only the current message), MCP protocol behavior (`initialize`,
+`tools/list`, `tools/call`, notifications), A2A protocol behavior (agent
+card contents, `message/send` success/validation/auth paths, unknown
+method handling), and OpenAPI YAML validity. The AI binding and the
+Durable Object are mocked (see `tests/helpers.js` for the honest caveat on
+what the rate-limiter "concurrency" test does and doesn't prove in a plain
+Node process vs. the real Cloudflare Durable Objects runtime).
 
 ## Deploying
 

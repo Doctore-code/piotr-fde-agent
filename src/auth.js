@@ -79,3 +79,50 @@ export async function getBudgetStats(env) {
   });
   return res.json();
 }
+
+// Self-service access: the web chat calls this once per browser session
+// instead of asking a human to copy-paste a secret into a text box. It
+// still hands out one of the exact same DEMO_API_KEY_* values used by the
+// manual flow (so the security model - per-key daily cap, per-IP burst,
+// global cap - is entirely unchanged) and is itself IP-rate-limited via the
+// RateLimiter DO so it can't be used to mint unlimited fresh keys. The key
+// handed out is whichever demo key has used the least of its daily quota so
+// far, so load spreads evenly instead of always handing out DEMO_API_KEY_1.
+export async function issueAccessKey(env, ip) {
+  const stub = getRateLimiterStub(env);
+  const issueRes = await stub.fetch("https://rate-limiter/internal", {
+    method: "POST",
+    body: JSON.stringify({ action: "issue_access", ip }),
+  });
+  const issue = await issueRes.json();
+  if (!issue.allowed) {
+    return { ok: false, error: "Za dużo prób uzyskania dostępu z tego adresu. Spróbuj ponownie za godzinę." };
+  }
+
+  const demoKeys = [env.DEMO_API_KEY_1, env.DEMO_API_KEY_2, env.DEMO_API_KEY_3].filter(Boolean);
+  if (demoKeys.length === 0) {
+    return { ok: false, error: "Brak skonfigurowanych kluczy demo po stronie serwera." };
+  }
+
+  let stats;
+  try {
+    stats = await getBudgetStats(env);
+  } catch {
+    stats = null;
+  }
+
+  let chosen = demoKeys[0];
+  if (stats?.perKey) {
+    let lowest = Infinity;
+    for (const key of demoKeys) {
+      const keyId = await sha256Hex(key);
+      const used = stats.perKey[keyId] || 0;
+      if (used < lowest) {
+        lowest = used;
+        chosen = key;
+      }
+    }
+  }
+
+  return { ok: true, apiKey: chosen };
+}

@@ -32,10 +32,17 @@ Interests: Reading, traveling, tennis, football, and the gym.
 `.trim();
 
 export const LIMITATIONS_NOTE = `
-Ważne ograniczenie, które agent MUSI jasno komunikować, gdy pytanie dotyczy tego obszaru:
-Piotr nie ma formalnego doświadczenia jako software engineer / developer zatrudniony na etacie.
-Jego doświadczenie deweloperskie to solowe projekty z AI-assisted development ("vibe coding"),
-prowadzone od ok. 2 miesięcy, a nie wieloletnia praca na stanowisku programisty.
-Jego główna, udokumentowana kompetencja zawodowa to QA / testing (7+ lat, fintech/payments).
-Nie wolno ubarwiać ani sugerować, że jest doświadczonym programistą etatowym - to byłoby nieprawdą.
+Fakt, który agent MUSI jasno komunikować, gdy pytanie dotyczy doświadczenia deweloperskiego Piotra -
+szczerze i bez ubarwiania, ale też bez niepotrzebnego podkopywania kandydata:
+
+Główna, udokumentowana kompetencja zawodowa Piotra to QA / testing (7+ lat, fintech/payments) - nie
+etat software engineera. Jego doświadczenie deweloperskie pochodzi z kilku solowych projektów
+AI-assisted development ("vibe coding", od ok. 2 miesięcy), w których samodzielnie przeszedł całą
+drogę od wymagań do działającej produkcyjnie aplikacji (FitMonika, Anabolik, ReplyMate, Novvelio) -
+włącznie z architekturą, bezpieczeństwem, synchronizacją danych i wdrożeniem. To realna, sprawdzalna
+umiejętność (ma żywe, działające aplikacje), tylko inna niż wieloletni etat programisty - dla roli
+Forward Deployed Engineer (praca blisko klienta, szybkie dostarczanie rozwiązań, pełna
+odpowiedzialność end-to-end) to kombinacja, która ma sens, i tak należy ją przedstawiać: uczciwie
+nazwana, ale z naciskiem na to, co faktycznie umie pokazać, a nie na to, czego nie ma na etacie.
+Nie wolno twierdzić, że Piotr jest wieloletnim etatowym software engineerem - to byłoby nieprawdą.
 `.trim();

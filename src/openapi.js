@@ -7,7 +7,10 @@ info:
     Deployed Engineer). Agent odpowiada wylacznie na podstawie jego CV, wbudowanego jako
     jedyna baza wiedzy, i wprost przyznaje brak informacji poza tym zakresem.
     Rownowazna funkcjonalnosc jest tez dostepna jako serwer MCP pod POST /mcp
-    (narzedzie "ask_about_piotr_cv", JSON-RPC 2.0, ten sam Authorization header).
+    (narzedzie "ask_about_piotr_cv", JSON-RPC 2.0) oraz jako serwer A2A pod POST /a2a
+    (metoda "message/send", agent card pod GET /.well-known/agent-card.json) -
+    wszystkie trzy protokoly uzywaja tego samego Authorization header i tej samej logiki.
+    POST /api/access wydaje klucz demo automatycznie, bez recznego kopiowania.
   version: "1.0.0"
 servers:
   - url: https://piotr-fde-agent.potajallo.workers.dev
@@ -163,6 +166,26 @@ paths:
           $ref: "#/components/responses/ServerError"
         "503":
           $ref: "#/components/responses/ServerError"
+  /api/access:
+    post:
+      summary: >
+        Wydaje jeden z kluczy demo automatycznie (bez recznego kopiowania klucza przez
+        czlowieka). Bez wymaganej autoryzacji, ale limitowane per IP (5/godzine).
+      responses:
+        "200":
+          description: Wydany klucz demo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  data:
+                    type: object
+                    properties:
+                      api_key: { type: string }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /api/health:
     get:
       summary: Health check (wymaga autoryzacji tak jak kazdy inny endpoint).
@@ -220,6 +243,26 @@ paths:
       responses:
         "200":
           description: Odpowiedz JSON-RPC 2.0 (result lub error).
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /a2a:
+    post:
+      summary: >
+        Serwer A2A (Agent2Agent) - JSON-RPC 2.0, metoda "message/send" (synchroniczna,
+        bez streamingu). Agent card: GET /.well-known/agent-card.json. Ten sam
+        Authorization header i te same limity jak /api/chat.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Komunikat JSON-RPC 2.0 (jsonrpc, id, method, params.message.parts[].text).
+      responses:
+        "200":
+          description: Odpowiedz JSON-RPC 2.0 - Task w stanie "completed" z artifactem tekstowym.
         "401":
           $ref: "#/components/responses/Unauthorized"
 `;

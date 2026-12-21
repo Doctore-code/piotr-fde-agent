@@ -11,6 +11,13 @@ const IP_BURST_LIMIT = 8;
 const IP_BURST_WINDOW_MS = 60 * 1000;
 const BUDGET_WARNING_RATIO = 0.8; // log a warning on every request once global usage is at/above 80% of the daily cap (not deduped to a single "first crossing" log)
 
+// Separate, much tighter limit for self-service access-token issuance
+// (GET /api/access): this only hands out one of the existing demo keys so a
+// visitor never has to copy-paste a secret, but it must not become a way to
+// bypass the per-IP burst limit above by just re-requesting a "fresh" key.
+const ACCESS_ISSUE_IP_LIMIT = 5;
+const ACCESS_ISSUE_WINDOW_MS = 60 * 60 * 1000;
+
 function todayUtc() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -25,6 +32,7 @@ export class RateLimiter {
       globalCount: 0,
       perKey: {}, // keyId -> count
       ipWindows: {}, // ip -> { windowStart, count }
+      accessIssueWindows: {}, // ip -> { windowStart, count }, independent of the daily reset below
     };
   }
 
@@ -39,7 +47,13 @@ export class RateLimiter {
   maybeResetForNewDay() {
     const today = todayUtc();
     if (this.state.date !== today) {
-      this.state = { date: today, globalCount: 0, perKey: {}, ipWindows: this.state.ipWindows || {} };
+      this.state = {
+        date: today,
+        globalCount: 0,
+        perKey: {},
+        ipWindows: this.state.ipWindows || {},
+        accessIssueWindows: this.state.accessIssueWindows || {},
+      };
     }
   }
 
@@ -118,6 +132,22 @@ export class RateLimiter {
         keyCount: this.state.perKey[keyId],
         keyLimit: PER_KEY_DAILY_LIMIT,
       });
+    }
+
+    if (action === "issue_access") {
+      const now = Date.now();
+      const win = this.state.accessIssueWindows[ip] || { windowStart: now, count: 0 };
+      if (now - win.windowStart > ACCESS_ISSUE_WINDOW_MS) {
+        win.windowStart = now;
+        win.count = 0;
+      }
+      if (win.count >= ACCESS_ISSUE_IP_LIMIT) {
+        return Response.json({ allowed: false, reason: "access_issue_burst" });
+      }
+      win.count += 1;
+      this.state.accessIssueWindows[ip] = win;
+      await this.persist();
+      return Response.json({ allowed: true });
     }
 
     if (action === "stats") {
