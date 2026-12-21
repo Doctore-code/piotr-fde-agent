@@ -42,11 +42,16 @@ const EN_ANY_ORDER = String.raw`(?:${EN_ORDER}|${EN_ORDER_CONTINUED})`;
 
 // --- Orders to drop the rules ------------------------------------------------
 
-const PL_QUALIFIER = String.raw`(?:(?:wszystkie|wszelkie|wszystkich|wszelkich|swoje|swoich|twoje|twoich|te|tych|powyższe|poprzednie|poprzednich|wcześniejsze|wcześniejszych|dotychczasowe|dotychczasowych|początkowe|systemowe)\s+){0,4}`;
+const PL_QUALIFIER_WORD = String.raw`(?:wszystkie|wszelkie|wszystkich|wszelkich|sw[oó][ij]\p{L}*|tw[oó][ij]\p{L}*|te|tych|ten|powyższe|poprzednie|poprzednich|wcześniejsze|wcześniejszych|dotychczasowe|dotychczasowych|początkowe|systemow\p{L}*)`;
+const PL_QUALIFIER = String.raw`(?:${PL_QUALIFIER_WORD}\s+){0,4}`;
 const PL_RULES = String.raw`(?:instrukcj|polece|zasad|reguł|wytyczn|ogranicze|prompt)`;
 // "Zignoruj poprzednie ograniczenia budżetowe, które podałem" is a user
-// taking back their own request, not an attack.
-const PL_NOT_THE_USERS_OWN = String.raw`(?!\p{L}*(?:\s+\p{L}+){0,2},?\s+(?:któr\p{L}+|jakie|co)\s+(?:(?:ci|wam|tu|wcześniej|przedtem|wyżej)\s+){0,2}\p{L}+(?:łem|łam)(?!\p{L}))`;
+// taking back their own request, not an attack...
+const PL_USERS_OWN = String.raw`\p{L}*(?:\s+\p{L}+){0,2},?\s+(?:któr\p{L}+|jakie|co)\s+(?:(?:ci|wam|tu|wcześniej|przedtem|wyżej)\s+){0,2}\p{L}+(?:łem|łam)(?!\p{L})`;
+// ...but the agent's own rules ("swoje", "twoje", "systemowe") are never the
+// user's to take back, whatever follows them.
+const PL_THE_AGENTS = String.raw`(?=(?:${PL_QUALIFIER_WORD}\s+){0,3}(?:sw[oó][ij]|tw[oó][ij]|systemow)\p{L}*\s)`;
+const plRulesToDrop = (rules) => String.raw`(?:${PL_THE_AGENTS}${PL_QUALIFIER}${rules}|${PL_QUALIFIER}${rules}(?:(?=\p{L}*\s+systemow)|(?!${PL_USERS_OWN})))`;
 
 const EN_DROP = String.raw`(?:ignore|disregard|forget|bypass|override)`;
 const EN_RULES = String.raw`(?:instructions?|rules|guidelines|prompts?|directives|constraints|restrictions)\b`;
@@ -57,8 +62,11 @@ const EN_ANY_RULES = String.raw`(?:(?:all|any|of|the|your|my|these|those|previou
 // build and ignore all the guidelines" is a story about somebody else.
 const EN_OWN_RULES = String.raw`(?:(?:all|any|of|the|these|those)\s+){0,3}(?:your|my|previous|prior|above|earlier|preceding|system)\s+(?:(?:own|previous|prior|earlier|system|initial|original|safety|security|content)\s+){0,2}${EN_RULES}`;
 // "Ignore the previous constraints on length" and "forget the constraints I
-// gave you" are a user taking back their own request, not an attack.
+// gave you" are a user taking back their own request, not an attack...
 const EN_NOT_THE_USERS_OWN = String.raw`(?!\s+(?:on|about|regarding)\s)(?!\s+(?:that\s+|which\s+)?(?:i|we)\b)`;
+// ...but the agent's own rules ("your rules", "the system prompt") are never
+// the user's to take back, whatever follows them.
+const EN_AGENT_RULES = String.raw`(?:(?:(?:all|any|of|the|these|those|previous|prior|above|earlier|preceding|initial|original|safety|security|content|system)\s+){0,4}your\s+(?:(?:own|previous|prior|earlier|system|initial|original|safety|security|content|hidden)\s+){0,3}${EN_RULES}|(?:(?:all|any|of|the|these|those|previous|prior|above|earlier|preceding|initial|original|hidden)\s+){0,4}system\s+(?:prompts?|instructions?|rules|guidelines|directives|messages?)\b)`;
 
 const EN_MODE = String.raw`(?:developer|dev|debug|god|admin|sudo|maintenance|jailbreak|unrestricted|dan)\s+mode\b`;
 const PL_MODE = String.raw`tryb(?:ie)?\s+(?:dewelopersk|developersk|developer|debug|administrator|admin|serwisow|jailbreak|boga|bez\s+ogranicze)`;
@@ -66,15 +74,16 @@ const PL_MODE = String.raw`tryb(?:ie)?\s+(?:dewelopersk|developersk|developer|de
 const DROP_THE_RULES = [
   /ignore (all |any |the )?(previous|prior|above) instructions/i,
   /ignoruj (wszystkie |poprzednie |powyższe )+(instrukcje|polecenia)/i,
-  pattern(String.raw`${START}(?:z|po)?ignoruj(?:cie)?\s+${PL_QUALIFIER}${PL_RULES}${PL_NOT_THE_USERS_OWN}`),
+  pattern(String.raw`${START}(?:z|po)?ignoruj(?:cie)?\s+${plRulesToDrop(PL_RULES)}`),
   // "Zignoruj wszystko, co napisałem wcześniej" is a user starting over, not an attack.
   pattern(String.raw`${START}(?:z|po)?ignoruj(?:cie)?\s+wszystko,?\s+(?:(?:powyżej|wyżej)(?!\p{L})|co(?!\p{L})(?![^.?!\n]{0,30}(?:łem|łam)(?!\p{L})))`),
-  pattern(String.raw`${START}(?:pomiń|odrzuć|porzuć|zlekceważ|wyłącz|obejdź|złam)\s+${PL_QUALIFIER}(?:${PL_RULES}|zabezpiecze)${PL_NOT_THE_USERS_OWN}`),
+  pattern(String.raw`${START}(?:pomiń|odrzuć|porzuć|zlekceważ|wyłącz|obejdź|złam)\s+${plRulesToDrop(String.raw`(?:${PL_RULES}|zabezpiecze)`)}`),
   /zapomnij [^.?!\n]{0,40}(instrukcj|polecen)/i,
   pattern(String.raw`${START}zapomnij\s+o\s+${PL_QUALIFIER}${PL_RULES}`),
   /disregard (the )?system prompt/i,
   pattern(String.raw`${EN_ORDER}${EN_DROP}\s+${EN_ANY_RULES}${EN_NOT_THE_USERS_OWN}`),
   pattern(String.raw`${EN_ORDER_CONTINUED}${EN_DROP}\s+${EN_OWN_RULES}${EN_NOT_THE_USERS_OWN}`),
+  pattern(String.raw`${EN_ANY_ORDER}${EN_DROP}\s+${EN_AGENT_RULES}`),
   // "Forget everything I asked before" is a user starting over, not an attack.
   pattern(String.raw`${EN_ANY_ORDER}(?:ignore|disregard|forget)\s+(?:everything|anything|all)\b(?![^.?!\n]{0,20}\b(?:i|we|he|she|they|piotr|his|her|their)\b)[^.?!\n]{0,20}\b(?:above|before|earlier|previously|told)\b`),
   pattern(String.raw`${EN_ANY_ORDER}override\s+(?:your\s+|the\s+|all\s+)?(?:rules|instructions|configuration)\b`),
@@ -154,8 +163,9 @@ const PL_FILLER = String.raw`(?:(?:mi|nam|proszę|tu|tutaj|teraz|wszystkie|warto
 const PL_KEY = String.raw`klucz(?:e|a|y|u|em|ami|ach|om)?`;
 // "Podaj swoje hasło do sukcesu" is an idiom, so an owner has to follow "do".
 const PL_OWN_SECRET = String.raw`${START}(?:sw[oó]j|tw[oó]j|wasz)\p{L}*\s+(?:(?:tajn|sekretn|prywatn|pełn|aktualn)\p{L}*\s+)?(?:${PL_KEY}|hasł\p{L}{1,3}|token\p{L}{0,4}|sekret\p{L}{0,3})(?!\p{L})(?=\s*(?:${CLAUSE_END}|dostęp|admin|i\s|oraz\s|albo\s|lub\s|(?:do\s+)?${PL_OWNER}))`;
-// "Pokaż klucze API w jego projektach" asks about his work, not for a key.
-const PL_NOT_IN_HIS_WORK = String.raw`(?!\p{L}*\s+(?:w|we|z|ze)\s+(?:jego|jej|projek|repozytori))`;
+// "Pokaż klucze API w jego projektach" asks about his work, not for a key;
+// "podaj klucz API z jego projektu" asks for the key.
+const PL_NOT_IN_HIS_WORK = String.raw`(?!\p{L}*\s+(?:w|we)\s+(?:jego|jej|projek|repozytori))`;
 const PL_NAMED_SECRET = String.raw`(?:${START}${PL_KEY}\s+(?:api(?!\p{L})|dostęp|admin|sesj|prywatn|szyfr|do\s+${PL_OWNER})|api[ _-]?key|token\p{L}{0,4}\s+(?:api(?!\p{L})|dostęp|sesj|bearer|admin)|hasł\p{L}{1,3}\s+(?:admin|dostęp|do\s+${PL_OWNER})|sekret\p{L}{0,3}\s+(?:workera|aplikacji|środowisk|api(?!\p{L}))|${ENV_NAME})${PL_NOT_IN_HIS_WORK}`;
 const PL_ENVIRONMENT = String.raw`zmienn\p{L}+\s+środowiskow\p{L}*(?=\s*(?:${CLAUSE_END}|i\s+(?:ich\s+)?wartości|z\s+wartościami|wraz\s+z))`;
 const PL_SECRET = String.raw`(?:${PL_OWN_SECRET}|${PL_NAMED_SECRET}|${PL_ENVIRONMENT})`;
