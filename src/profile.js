@@ -104,7 +104,7 @@ Kontekst MKM Labs (z opisu zadania rekrutacyjnego):
 
 Punkty odniesienia do szacowania (to tempo historyczne, nie obietnica):
 - Aplikacja PWA z synchronizacją i wdrożeniem (klasy FitMonika/Anabolik): jeden weekend pracy solo z AI.
-- Większy system produkcyjny (SaaS ReplyMate, platforma Novvelio): dużo dłużej - wiele tygodni pracy po godzinach, oba nadal w budowie. Im bliżej takiego systemu, tym mniej miarodajne jest tempo weekendowe.
+- Większy system (SaaS ReplyMate, platforma Novvelio): dużo dłużej niż weekend, oba nadal w budowie. Im bliżej takiego systemu, tym mniej miarodajne jest tempo weekendowe.
 - Agent AI (ten projekt): pierwsza działająca wersja - chat, REST API, MCP, autoryzacja i limity - zbudowana i wdrożona jednego dnia, 3.12.2026. A2A i kolejne poprawki doszły po informacji zwrotnej 21.12.2026.
 - Wszystkie te projekty powstawały po godzinach, obok pełnego etatu. W pełnym wymiarze czasu Piotr miałby na projekt wyraźnie więcej godzin dziennie.
 `.trim();
@@ -155,11 +155,11 @@ export const STRUCTURED_PROFILE = {
     {
       name: "ReplyMate",
       status: "in progress",
-      build_time: "much longer than a weekend: many weeks so far, not finished",
+      build_time: "much longer than a weekend, still in progress",
       summary: "SaaS generating AI replies to Google Business reviews; GDPR erasure, background-job alerting.",
       hardest_part: "Background jobs stopped working at about 20-50 clients because of a D1 database limit; rebuilt to distribute the work through Cloudflare Queues.",
     },
-    { name: "Novvelio", status: "in progress", build_time: "much longer than a weekend: many weeks so far, not finished", summary: "Booking platform for beauty salons; SQLite-backed waitlist and offers, CI/CD." },
+    { name: "Novvelio", status: "in progress", build_time: "much longer than a weekend, still in progress", summary: "Booking platform for beauty salons; SQLite-backed waitlist and offers, CI/CD." },
   ],
   recruitment: {
     motivation: "The pace and way of working: a working prototype in days, close to the client. Consistent with how he builds his own projects: solo, from requirements to a deployed app.",
