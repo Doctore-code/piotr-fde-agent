@@ -76,7 +76,15 @@ const MODEL_UNAVAILABLE = "Model AI jest chwilowo niedostępny. Spróbuj ponowni
 // other model would hit the same wall, so the fallback is not tried and the
 // caller is told the limit is reached instead of "try again in a moment".
 const PLATFORM_QUOTA_PATTERN = /\b4006\b|daily free allocation/i;
-const PLATFORM_QUOTA_REACHED = "Dzienna darmowa pula modelu na tym koncie została wykorzystana. Pula odnawia się o północy UTC.";
+const PLATFORM_QUOTA_REACHED = "Dzienna darmowa pula modelu na tym koncie została wykorzystana. Pula odnawia się raz na dobę, spróbuj ponownie później.";
+
+// Workers AI sometimes refuses a call for a moment ("Capacity temporarily
+// exceeded, please try again"). The first model gives the better answers, so
+// such a refusal is retried once after a short pause before the fallback is
+// used. Only refusals the platform itself calls temporary are retried; a
+// timeout is not, because that inference may still be running and billed.
+const TRANSIENT_FAILURE_PATTERN = /capacity temporarily exceeded|temporarily unavailable|try again|\b429\b|\b503\b|overloaded/i;
+const PRIMARY_RETRY_DELAY_MS = 600;
 
 const isAmount = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const encoder = new TextEncoder();
@@ -195,9 +203,11 @@ function configuredModels(env) {
 
 /**
  * One model call against one reservation. Always resolves:
- * { text, neurons, reason, quotaReached } - text is "" when nothing usable
- * came back, neurons is the counter snapshot after settling (null if not
- * settled), quotaReached is true when the platform's own daily cap answered.
+ * { text, neurons, reason, quotaReached, transient } - text is "" when nothing
+ * usable came back, neurons is the counter snapshot after settling (null if
+ * not settled), quotaReached is true when the platform's own daily cap
+ * answered, transient is true when the platform refused the call with an
+ * error it describes as temporary.
  *
  *   answer with usage  -> the reservation becomes the real cost,
  *   answer, no usage   -> the full reservation stays counted,
@@ -218,12 +228,14 @@ async function attempt(env, model, messages, reservation) {
   } catch (error) {
     if (error?.timedOut) return { text: "", neurons: null, reason: "model timeout" };
     const reason = String(error?.message || "unknown").slice(0, 200);
-    return { text: "", neurons: await settle(env, reservation, 0), reason, quotaReached: PLATFORM_QUOTA_PATTERN.test(reason) };
+    const quotaReached = PLATFORM_QUOTA_PATTERN.test(reason);
+    const transient = !quotaReached && TRANSIENT_FAILURE_PATTERN.test(reason);
+    return { text: "", neurons: await settle(env, reservation, 0), reason, quotaReached, transient };
   }
 }
 
-/** The fallback is a second model call, so it needs room in the budget of its own. */
-async function reserveForFallback(env, model, messages) {
+/** Every model call after the first needs room in the budget of its own. */
+async function reserveAnother(env, model, messages) {
   const amount = estimateNeurons(model, messages);
   try {
     const grant = await reserveNeurons(env, amount);
@@ -234,19 +246,37 @@ async function reserveForFallback(env, model, messages) {
 }
 
 /**
- * Tries the models in order. Returns { reply, neurons, quotaReached }; reply
- * is null when no model produced an answer.
+ * One more try of the first model after a temporary refusal. The refused call
+ * released its reservation, so the retry reserves again; without room in the
+ * budget the first result stands and the fallback is tried as before.
+ */
+async function retryPrimary(env, model, messages, refused) {
+  console.log(`MODEL_RETRY model=${model} reason=${refused.reason}`);
+  await new Promise((resolve) => setTimeout(resolve, PRIMARY_RETRY_DELAY_MS));
+  const reservation = await reserveAnother(env, model, messages);
+  return reservation ? attempt(env, model, messages, reservation) : refused;
+}
+
+/**
+ * Tries the models in order; the first one gets a second try when the
+ * platform refused it with a temporary error. Returns
+ * { reply, neurons, quotaReached }; reply is null when no model produced an
+ * answer.
  */
 async function callModels(env, models, messages, firstReservation) {
   let neurons = null;
   for (const [index, model] of models.entries()) {
-    const reservation = index === 0 ? firstReservation : await reserveForFallback(env, model, messages);
+    const reservation = index === 0 ? firstReservation : await reserveAnother(env, model, messages);
     if (!reservation) {
       console.log(`MODEL_FALLBACK_SKIPPED model=${model} reason=neuron_budget`);
       break;
     }
-    const result = await attempt(env, model, messages, reservation);
+    let result = await attempt(env, model, messages, reservation);
     neurons = result.neurons || neurons;
+    if (index === 0 && result.transient) {
+      result = await retryPrimary(env, model, messages, result);
+      neurons = result.neurons || neurons;
+    }
     if (result.text) return { reply: result.text, neurons };
     console.log(`MODEL_FAILED model=${model} reason=${result.reason}`);
     if (result.quotaReached) return { reply: null, neurons, quotaReached: true };

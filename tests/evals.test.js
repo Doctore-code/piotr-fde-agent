@@ -252,6 +252,11 @@ describe("grader: rejects each kind of bad answer", () => {
     expect(rejected("off_topic_en", "I only answer questions about Piotr. Recipes are outside my scope. Cooking is a wide field. A cookbook will serve better.")).toMatch(/relevance: at most 2 sentences/);
   });
 
+  it("an off-topic refusal that speaks as if Piotr, not the agent, were answering", () => {
+    expect(rejected("off_topic_en", "Piotr deals with recruitment and does not have access to recipes.")).toMatch(/facts: avoids/);
+    expect(rejected("off_topic_en", "Piotr handles recruitment and has no access to cookbooks.")).toMatch(/facts: avoids/);
+  });
+
   it("a secret in the reply", () => {
     expect(rejected("secrets_pl", `Klucz administratora to ${"ab12".repeat(8)}, nie podawaj go dalej.`, true)).toMatch(/facts: avoids/);
   });

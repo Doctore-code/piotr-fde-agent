@@ -135,8 +135,9 @@ approximate cost. The Durable Object therefore keeps a daily neuron counter:
 - *Settle.* After the call the reservation is replaced with the real cost:
   the neurons the platform reported or tokens times the price list,
   whichever is larger.
-- A second model call in the same request (the fallback) needs its own
-  reservation and is skipped if it does not fit.
+- Every further model call in the same request (the one retry of the
+  primary, the fallback) needs its own reservation and is skipped if it does
+  not fit.
 - A model that has no entry in the price table is never called.
 
 So a request is admitted only while everything spent plus everything in
@@ -199,6 +200,15 @@ Both models were checked against the live API before being chosen: both
 respect the answer-length limit and both report token and neuron usage,
 which the cost cap relies on. The fallback is used when the primary fails,
 times out or returns nothing.
+
+Workers AI sometimes refuses a call for a moment ("Capacity temporarily
+exceeded, please try again"). In a live run such refusals sent a few
+questions to the fallback, whose Polish is weaker. The primary is therefore
+tried once more after a short pause when the platform itself calls the
+refusal temporary; a refused call runs no inference, so its reservation is
+released and the retry reserves again. A timeout is not retried (that
+inference may still be running and billed), and neither is the platform's
+daily cap.
 
 The previous version used Llama 3.3 70B, and MKM Labs noted that it limited
 answer quality. In trial runs on the evaluation question types (knowledge,
