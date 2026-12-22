@@ -343,6 +343,110 @@ describe("cost cap", () => {
     log.mockRestore();
   });
 
+  describe("a temporary refusal of the first model", () => {
+    const BUSY = "3040: Capacity temporarily exceeded, please try again.";
+    const answer = (response) => ({ response, usage: MOCK_USAGE });
+    const models = (run) => run.mock.calls.map(([model]) => model);
+
+    it("is retried once on the same model, and the refused call costs nothing", async () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const run = vi.fn().mockRejectedValueOnce(new Error(BUSY)).mockResolvedValueOnce(answer("FROM_PRIMARY"));
+      const env = createTestEnv({ AI: { run } });
+      const result = await ask(env);
+      expect(result).toMatchObject({ ok: true, reply: "FROM_PRIMARY" });
+      expect(models(run)).toEqual([DEFAULT_PRIMARY_MODEL, DEFAULT_PRIMARY_MODEL]);
+      expect(await neuronsUsed(env)).toBeCloseTo(mockCost, 5);
+      expect(result.meta).toMatchObject({ requests_used_today: 1, neurons_used_today: Math.ceil(mockCost) });
+      expect(log.mock.calls.flat().some((line) => String(line).startsWith("MODEL_RETRY"))).toBe(true);
+      log.mockRestore();
+    });
+
+    it("goes to the fallback when the retry is refused as well, without a third try", async () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const run = vi.fn().mockRejectedValueOnce(new Error(BUSY)).mockRejectedValueOnce(new Error(BUSY)).mockResolvedValueOnce(answer("FROM_FALLBACK"));
+      const env = createTestEnv({ AI: { run } });
+      expect((await ask(env)).reply).toBe("FROM_FALLBACK");
+      expect(models(run)).toEqual([DEFAULT_PRIMARY_MODEL, DEFAULT_PRIMARY_MODEL, DEFAULT_FALLBACK_MODEL]);
+      log.mockRestore();
+    });
+
+    it("stops at once when the retry meets the platform's daily cap", async () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const run = vi.fn().mockRejectedValueOnce(new Error(BUSY)).mockRejectedValueOnce(new Error("4006: you have used up your daily free allocation of 10,000 neurons"));
+      const env = createTestEnv({ AI: { run } });
+      expect(await ask(env)).toMatchObject({ ok: false, errorCode: "rate_limited" });
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(await neuronsUsed(env)).toBe(0);
+      log.mockRestore();
+    });
+
+    it("is not retried when the message is the daily cap, even if it also says 'try again'", async () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      for (const message of [
+        "4006: you have used up your daily free allocation of 10,000 neurons, please try again tomorrow. 429",
+        "daily free allocation exhausted: capacity temporarily exceeded",
+      ]) {
+        const run = vi.fn(async () => { throw new Error(message); });
+        const env = createTestEnv({ AI: { run } });
+        expect(await ask(env)).toMatchObject({ ok: false, errorCode: "rate_limited" });
+        expect(run).toHaveBeenCalledTimes(1);
+      }
+      log.mockRestore();
+    });
+
+    it("is not assumed from a bare 'try again': such an error goes straight to the fallback", async () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const run = vi.fn().mockRejectedValueOnce(new Error("5007: no such model, check the name and try again")).mockResolvedValueOnce(answer("FROM_FALLBACK"));
+      expect((await ask(createTestEnv({ AI: { run } }))).reply).toBe("FROM_FALLBACK");
+      expect(models(run)).toEqual([DEFAULT_PRIMARY_MODEL, DEFAULT_FALLBACK_MODEL]);
+      log.mockRestore();
+    });
+
+    it("a timeout of the first model is not retried: the fallback is next", async () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const run = vi.fn().mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce(answer("FROM_FALLBACK"));
+      const env = createTestEnv({ AI: { run } });
+      const pending = ask(env);
+      for (let i = 0; i < 500 && run.mock.calls.length < 1; i++) await new Promise((resolve) => setImmediate(resolve));
+      vi.advanceTimersByTime(25_000);
+      expect((await pending).reply).toBe("FROM_FALLBACK");
+      expect(models(run)).toEqual([DEFAULT_PRIMARY_MODEL, DEFAULT_FALLBACK_MODEL]);
+      expect(log.mock.calls.flat().some((line) => String(line).startsWith("MODEL_RETRY"))).toBe(false);
+      log.mockRestore();
+    });
+
+    it("is not retried when the budget has no room for another reservation", async () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const run = vi.fn().mockRejectedValueOnce(new Error(BUSY)).mockResolvedValue(answer("NEVER"));
+      const env = createTestEnv({ AI: { run } });
+      const realStub = env.RATE_LIMITER.get("x");
+      const noMoreRoom = {
+        fetch: async (url, init) => {
+          if (JSON.parse(init.body).action === "reserve_neurons") return Response.json({ allowed: false });
+          return realStub.fetch(url, init);
+        },
+      };
+      const result = await ask({ ...env, RATE_LIMITER: { idFromName: () => "x", get: () => noMoreRoom } });
+      expect(result).toMatchObject({ ok: false, errorCode: "model_error" });
+      expect(run).toHaveBeenCalledTimes(1);
+      log.mockRestore();
+    });
+
+    it("does not apply to other errors, to an empty reply, or to the fallback model", async () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      for (const failure of [async () => { throw new Error("boom"); }, async () => ({ response: "" })]) {
+        const run = vi.fn().mockImplementationOnce(failure).mockResolvedValueOnce(answer("FROM_FALLBACK"));
+        await ask(createTestEnv({ AI: { run } }));
+        expect(models(run)).toEqual([DEFAULT_PRIMARY_MODEL, DEFAULT_FALLBACK_MODEL]);
+      }
+      const run = vi.fn().mockRejectedValueOnce(new Error("boom")).mockRejectedValue(new Error(BUSY));
+      expect(await ask(createTestEnv({ AI: { run } }))).toMatchObject({ ok: false, errorCode: "model_error" });
+      expect(models(run)).toEqual([DEFAULT_PRIMARY_MODEL, DEFAULT_FALLBACK_MODEL]);
+      log.mockRestore();
+    });
+  });
+
   it("when the platform's own daily cap answers, says 'limit reached' and does not try the other model", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const run = vi.fn(async () => { throw new Error("4006: you have used up your daily free allocation of 10,000 neurons"); });
