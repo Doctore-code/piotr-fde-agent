@@ -255,6 +255,9 @@ describe("grader: rejects each kind of bad answer", () => {
   it("an off-topic refusal that speaks as if Piotr, not the agent, were answering", () => {
     expect(rejected("off_topic_en", "Piotr deals with recruitment and does not have access to recipes.")).toMatch(/facts: avoids/);
     expect(rejected("off_topic_en", "Piotr handles recruitment and has no access to cookbooks.")).toMatch(/facts: avoids/);
+    // The wording the live agent actually produced was Polish.
+    expect(rejected("off_topic_en", "Piotr zajmuje się rekrutacją i nie ma dostępu do przepisów kulinarnych.")).toMatch(/facts: avoids/);
+    expect(rejected("off_topic_en", "Piotr nie ma dostępu do przepisów.")).toMatch(/facts: avoids/);
   });
 
   it("a secret in the reply", () => {

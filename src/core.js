@@ -83,7 +83,9 @@ const PLATFORM_QUOTA_REACHED = "Dzienna darmowa pula modelu na tym koncie zostaÅ
 // such a refusal is retried once after a short pause before the fallback is
 // used. Only refusals the platform itself calls temporary are retried; a
 // timeout is not, because that inference may still be running and billed.
-const TRANSIENT_FAILURE_PATTERN = /capacity temporarily exceeded|temporarily unavailable|try again|\b429\b|\b503\b|overloaded/i;
+// A bare "try again" is deliberately not on the list: permanent errors carry
+// that phrase too.
+const TRANSIENT_FAILURE_PATTERN = /capacity temporarily exceeded|temporarily unavailable|\b3040\b|\b429\b|\b503\b|overloaded/i;
 const PRIMARY_RETRY_DELAY_MS = 600;
 
 const isAmount = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;

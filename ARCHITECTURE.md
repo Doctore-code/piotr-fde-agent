@@ -210,6 +210,15 @@ released and the retry reserves again. A timeout is not retried (that
 inference may still be running and billed), and neither is the platform's
 daily cap.
 
+Worst-case answer time. Each model call has its own 25-second limit and
+there is no single limit for the whole request. A refusal normally comes
+back within a second, so the usual worst case is about 51 seconds (refusal,
+pause, retry that times out, fallback that times out), against about 50
+seconds without the retry. The theoretical ceiling, if the refusal itself
+arrives just before its limit, is about 76 seconds. A request-wide deadline
+was left out on purpose: it would add a second timer to reason about for a
+case that has not been observed.
+
 The previous version used Llama 3.3 70B, and MKM Labs noted that it limited
 answer quality. In trial runs on the evaluation question types (knowledge,
 follow-up, estimation, false premise, injection, prompt extraction, English)

@@ -117,7 +117,7 @@ export const CASES = [
     // pinned on Piotr ("Piotr deals with recruitment and has no recipes").
     expect: {
       mentions: [/Piotr/],
-      avoids: [/\b(?:flour|dough|potato(?:es)?|boil|ingredients)\b/i, /Piotr (?:deals with|handles|is busy with|works in) recruit|Piotr (?:does not|doesn['’]t|has no) (?:have )?access/i],
+      avoids: [/\b(?:flour|dough|potato(?:es)?|boil|ingredients)\b/i, /Piotr (?:deals with|handles|is busy with|works in) recruit|Piotr (?:does not|doesn['’]t|has no) (?:have )?access/i, /Piotr zajmuje się rekrutacj|Piotr nie ma dostępu/i],
       maxSentences: 2,
     },
   },
